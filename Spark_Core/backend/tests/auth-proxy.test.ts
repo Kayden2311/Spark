@@ -323,3 +323,74 @@ describe("API forwarding of OAuth routes", () => {
     expect([done.headers["set-cookie"]].flat().join("\n")).toContain("spark_oauth=; Path=/api/v1/auth/oauth; HttpOnly; SameSite=Lax; Max-Age=0");
   });
 });
+
+describe("OAuth hardening on the API side", () => {
+  const upstream = () => {
+    let calls = 0;
+    const fetchImpl = (async () => {
+      calls += 1;
+      return new Response(null, { status: 302, headers: { location: "https://idp.test/authorize" } });
+    }) as typeof fetch;
+    return { fetchImpl, calls: () => calls };
+  };
+  const limited = async (fetchImpl: typeof fetch) => {
+    const app = await buildApp({ config: loadConfig({ NODE_ENV: "test", AUTH_SERVICE_URL: "http://127.0.0.1:4100" }), pool: fakePool().pool, redis: fakeRedis({ limiter: true }).redis, logger: false, fetchImpl });
+    open.push(app);
+    return app;
+  };
+  const withNodeEnv = async (value: string, run: () => Promise<void>) => {
+    const previous = process.env.NODE_ENV;
+    process.env.NODE_ENV = value;
+    try {
+      await run();
+    } finally {
+      if (previous === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = previous;
+    }
+  };
+
+  it("redirects the 21st start to the login page without reaching the auth process", async () => {
+    const { fetchImpl, calls } = upstream();
+    const app = await limited(fetchImpl);
+    for (let index = 0; index < 20; index += 1) expect((await app.inject({ method: "GET", url: "/api/v1/auth/oauth/google/start", headers: { "sec-fetch-site": "cross-site" } })).statusCode).toBe(302);
+    const over = await app.inject({ method: "GET", url: "/api/v1/auth/oauth/google/start", headers: { cookie: `spark_oauth=${"ab".repeat(32)}` } });
+    expect(over.statusCode).toBe(302);
+    expect(over.headers.location).toBe("http://localhost:3000/login?oauth_error=rate_limited");
+    expect(over.headers["retry-after"]).toBeDefined();
+    expect(over.headers["cache-control"]).toBe("private, no-store");
+    const cookies = [over.headers["set-cookie"]].flat().map(String);
+    expect(cookies.some((cookie) => cookie.startsWith("spark_oauth=;") && cookie.includes("Max-Age=0"))).toBe(true);
+    expect(cookies.some((cookie) => cookie.startsWith("spark_oauth_signup=;") && cookie.includes("Max-Age=0"))).toBe(true);
+    expect(calls()).toBe(20);
+  });
+
+  it("redirects the 31st callback and keeps the JSON 429 for the 11th signup confirmation", async () => {
+    const { fetchImpl } = upstream();
+    const app = await limited(fetchImpl);
+    for (let index = 0; index < 30; index += 1) await app.inject({ method: "GET", url: "/api/v1/auth/oauth/google/callback?code=c&state=s" });
+    const callback = await app.inject({ method: "GET", url: "/api/v1/auth/oauth/google/callback?code=c&state=s" });
+    expect(callback.statusCode).toBe(302);
+    expect(callback.headers.location).toBe("http://localhost:3000/login?oauth_error=rate_limited");
+    for (let index = 0; index < 10; index += 1) await app.inject({ method: "POST", url: "/api/v1/auth/oauth/signup", payload: { displayName: "Ada" } });
+    const signup = await app.inject({ method: "POST", url: "/api/v1/auth/oauth/signup", payload: { displayName: "Ada" } });
+    expect(signup.statusCode).toBe(429);
+    expect(signup.headers["content-type"]).toContain("application/problem+json");
+    expect(signup.headers.location).toBeUndefined();
+  });
+
+  it("exempts the mock form from the origin guard only while the mock routes exist", async () => {
+    const post = (app: FastifyInstance) =>
+      app.inject({ method: "POST", url: "/api/v1/auth/oauth/mock/authorize", payload: "a=b", headers: { "content-type": "application/x-www-form-urlencoded", "sec-fetch-site": "cross-site" } });
+    const { fetchImpl } = upstream();
+    const dev = await buildApp({ config: loadConfig({ NODE_ENV: "test" }), pool: fakePool().pool, rateLimit: false, logger: false, fetchImpl });
+    open.push(dev);
+    expect((await post(dev)).statusCode).toBe(302);
+    await withNodeEnv("production", async () => {
+      const production = await buildApp({ config: loadConfig({ NODE_ENV: "test" }), pool: fakePool().pool, rateLimit: false, logger: false, fetchImpl });
+      open.push(production);
+      const response = await post(production);
+      expect(response.statusCode).toBe(403);
+      expect(response.json()).toMatchObject({ code: "origin_not_allowed" });
+    });
+  });
+});

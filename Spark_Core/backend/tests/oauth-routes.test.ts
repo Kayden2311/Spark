@@ -134,9 +134,14 @@ describe("GET /api/v1/auth/oauth/providers", () => {
       items: [
         { id: "google", name: "Google", enabled: true },
         { id: "github", name: "GitHub", enabled: false },
-        { id: "mock", name: "Mock", enabled: false },
       ],
     });
+  });
+
+  it("lists the mock provider only when it is enabled", async () => {
+    const h = await harness({ providers: [stub("google"), stub("mock")] });
+    const response = await h.app.inject({ method: "GET", url: "/api/v1/auth/oauth/providers" });
+    expect(response.json().items.map((item: { id: string }) => item.id)).toEqual(["google", "github", "mock"]);
   });
 });
 
@@ -207,6 +212,9 @@ describe("start", () => {
     const dead = await h.app.inject({ method: "GET", url: "/api/v1/auth/oauth/google/start?intent=link", headers: { cookie: `spark_session=${"22".repeat(32)}` } });
     expect(dead.statusCode).toBe(401);
     expect(dead.json()).toMatchObject({ code: "session_expired" });
+    expect(isCleared(dead, "spark_session")).toBe(true);
+    expect(dead.headers["cache-control"]).toBe("private, no-store");
+    expect(none.headers["cache-control"]).toBe("private, no-store");
     expect(h.redis.data.size).toBe(0);
 
     const { response, cookie } = await begin(h, "google", "?intent=link", { cookie: `spark_session=${SESSION}` });

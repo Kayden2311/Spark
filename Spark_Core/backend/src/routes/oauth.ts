@@ -17,6 +17,7 @@ import {
   createPendingSignup,
   discardOAuthState,
   readPendingSignup,
+  recordSignupConflict,
   safeReturnTo,
 } from "../modules/oauth/state.js";
 import {
@@ -27,7 +28,6 @@ import {
   readSessionTokenHash,
   toPrincipal,
   type PrincipalRow,
-  type SessionPrincipal,
 } from "../infrastructure/database/session.js";
 import {
   OAUTH_CALLBACK_PATH,
@@ -38,6 +38,7 @@ import {
   OAUTH_STATE_COOKIE,
   oauthRouteConfig,
 } from "./oauth-routes-table.js";
+import { principalBody } from "./principal-body.js";
 import { clearOAuthCookie, clearSessionCookie, problem, setOAuthCookie, setSessionCookie } from "./responses.js";
 import { invalidInputDetail, isInvalidParameter } from "./session-guard.js";
 
@@ -68,6 +69,8 @@ const SETTINGS_FAILURES: ReadonlySet<OAuthFailureCode> = new Set([
 ]);
 
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
+/** Typed-email conflicts a pending signup survives before it is burned. */
+const MAX_EMAIL_CONFLICTS = 3;
 const PRINCIPAL_COLUMNS = "user_id, display_name, avatar_url, email, platform_roles, workspaces, email_verified";
 
 export function isProviderId(value: unknown): value is OAuthProviderId {
@@ -90,23 +93,6 @@ export interface OAuthRoutesOptions {
 
 interface SignInRow extends Partial<PrincipalRow> {
   outcome: string;
-}
-
-export function principalBody(principal: SessionPrincipal) {
-  return {
-    user: {
-      id: principal.userId,
-      email: principal.email,
-      displayName: principal.displayName,
-      avatarUrl: principal.avatarUrl,
-      role: principal.platformRoles[0] ?? principal.workspaces[0]?.role ?? "member",
-      platformRoles: principal.platformRoles,
-      emailVerified: principal.emailVerified,
-    },
-    workspace: principal.workspaces[0] ?? null,
-    workspaces: principal.workspaces,
-    platformRoles: principal.platformRoles,
-  };
 }
 
 export function registerOAuthRoutes(app: FastifyInstance, options: OAuthRoutesOptions): void {
@@ -133,7 +119,8 @@ export function registerOAuthRoutes(app: FastifyInstance, options: OAuthRoutesOp
   app.get(OAUTH_PROVIDERS_PATH, { config: oauthRouteConfig("GET", OAUTH_PROVIDERS_PATH) }, async (_request, reply) => {
     noStore(reply);
     return {
-      items: PROVIDER_ORDER.map((id) => ({ id, name: providers.get(id)?.name ?? PROVIDER_NAMES[id], enabled: providers.has(id) })),
+      // The mock provider appears only where it is enabled.
+      items: PROVIDER_ORDER.filter((id) => id !== "mock" || providers.has("mock")).map((id) => ({ id, name: providers.get(id)?.name ?? PROVIDER_NAMES[id], enabled: providers.has(id) })),
     };
   });
 
@@ -222,6 +209,15 @@ export function registerOAuthRoutes(app: FastifyInstance, options: OAuthRoutesOp
     },
   );
 
+  /** Best effort: ends a session that was created but cannot be delivered; a failure here must not hide the original error. */
+  async function revokeUndelivered(tokenHash: Buffer): Promise<void> {
+    try {
+      await pool.query("SELECT spark.auth_revoke_session($1)", [tokenHash]);
+    } catch {
+      // The session expires on its own; nothing else to do.
+    }
+  }
+
   async function finishSignIn(request: FastifyRequest, reply: FastifyReply, profile: NormalizedProfile, returnTo: string) {
     const session = newSessionToken();
     const userAgent = request.headers["user-agent"];
@@ -233,11 +229,18 @@ export function registerOAuthRoutes(app: FastifyInstance, options: OAuthRoutesOp
     switch (row?.outcome) {
       case "signed_in":
       case "linked_and_signed_in": {
-        if (!toPrincipal(row as PrincipalRow)) throw new Error("OAuth sign-in returned no principal");
-        // Rotate: a session presented with this request (another account on a shared browser) ends here.
-        const previous = readSessionTokenHash(request.headers.cookie);
-        if (previous) await pool.query("SELECT spark.auth_revoke_session($1)", [previous]);
+        try {
+          if (!row.user_id || !toPrincipal(row as PrincipalRow)) throw new Error("OAuth sign-in returned no principal");
+          // Rotate: a session presented with this request (another account on a shared browser) ends here.
+          const previous = readSessionTokenHash(request.headers.cookie);
+          if (previous) await pool.query("SELECT spark.auth_revoke_session($1)", [previous]);
+        } catch (error) {
+          // The new session was created but will never be handed to the browser.
+          await revokeUndelivered(session.tokenHash);
+          throw error;
+        }
         clearOAuthCookie(reply, OAUTH_STATE_COOKIE);
+        clearOAuthCookie(reply, OAUTH_SIGNUP_COOKIE);
         setSessionCookie(reply, session.token, SESSION_TTL_SECONDS);
         return redirect(reply, appUrl(returnTo));
       }
@@ -252,6 +255,7 @@ export function registerOAuthRoutes(app: FastifyInstance, options: OAuthRoutesOp
       case "account_suspended":
         return fail(reply, "account_suspended");
       default:
+        await revokeUndelivered(session.tokenHash);
         throw new Error(`Unexpected OAuth sign-in outcome: ${row?.outcome ?? "none"}`);
     }
   }
@@ -301,7 +305,8 @@ export function registerOAuthRoutes(app: FastifyInstance, options: OAuthRoutesOp
           // Fastify strips unknown keys instead of failing; propertyNames makes them a 400.
           propertyNames: { enum: ["displayName", "email"] },
           properties: {
-            displayName: { type: "string", minLength: 1, maxLength: 100 },
+            // Length is checked after trimming (below); the schema only bounds the raw size.
+            displayName: { type: "string", minLength: 1, maxLength: 1000 },
             email: { type: "string", maxLength: 320 },
           },
           additionalProperties: false,
@@ -315,7 +320,9 @@ export function registerOAuthRoutes(app: FastifyInstance, options: OAuthRoutesOp
       if (!token || !pending) return signupExpired(request, reply);
 
       const displayName = request.body.displayName.trim();
-      if (!displayName) return problem(request, reply, 400, "Bad Request", "invalid_display_name", "Display name is required.");
+      if (!displayName || displayName.length > 100) {
+        return problem(request, reply, 400, "Bad Request", "invalid_display_name", "Display name must be between 1 and 100 characters.");
+      }
 
       // The typed email is only for providers that gave none, and is never trusted as verified.
       const typed = request.body.email;
@@ -345,11 +352,22 @@ export function registerOAuthRoutes(app: FastifyInstance, options: OAuthRoutesOp
 
       switch (row?.outcome) {
         case "created": {
-          const principal = toPrincipal(row as PrincipalRow);
-          if (!principal) throw new Error("OAuth account creation returned no principal");
-          await consumePendingSignup(redis, token);
-          const previous = readSessionTokenHash(request.headers.cookie);
-          if (previous) await pool.query("SELECT spark.auth_revoke_session($1)", [previous]);
+          let principal;
+          try {
+            principal = row.user_id ? toPrincipal(row as PrincipalRow) : null;
+            if (!principal) throw new Error("OAuth account creation returned no principal");
+            const previous = readSessionTokenHash(request.headers.cookie);
+            if (previous) await pool.query("SELECT spark.auth_revoke_session($1)", [previous]);
+          } catch (error) {
+            await revokeUndelivered(session.tokenHash);
+            throw error;
+          }
+          // The account exists: a Redis failure here must not turn the answer into an error. The pending record expires anyway.
+          try {
+            await consumePendingSignup(redis, token);
+          } catch {
+            request.log.warn("Could not clear the pending OAuth signup");
+          }
           clearOAuthCookie(reply, OAUTH_SIGNUP_COOKIE);
           setSessionCookie(reply, session.token, SESSION_TTL_SECONDS);
           return reply.code(201).send(principalBody(principal));
@@ -357,6 +375,11 @@ export function registerOAuthRoutes(app: FastifyInstance, options: OAuthRoutesOp
         case "email_in_use":
           // A typed address is the person's own to change, so the pending signup stays; a provider address is final.
           if (pending.email === null) {
+            // Typed addresses are guessable: after a few conflicts the pending signup is burned.
+            if ((await recordSignupConflict(redis, token)) >= MAX_EMAIL_CONFLICTS) {
+              await consumePendingSignup(redis, token);
+              clearOAuthCookie(reply, OAUTH_SIGNUP_COOKIE);
+            }
             return problem(request, reply, 409, "Conflict", "email_in_use", "An account with this email address already exists.");
           }
           await consumePendingSignup(redis, token);

@@ -11,6 +11,8 @@ export interface AuthProxyOptions {
   readonly authServiceUrl: string;
   readonly timeoutMs?: number;
   readonly fetchImpl?: typeof fetch | undefined;
+  /** Registers the mock provider's form routes; defaults to everywhere except production. */
+  readonly mockRoutes?: boolean | undefined;
 }
 
 /**
@@ -20,6 +22,7 @@ export interface AuthProxyOptions {
  */
 export function registerAuthProxyRoutes(app: FastifyInstance, options: AuthProxyOptions): void {
   const fetchImpl = options.fetchImpl ?? fetch;
+  const mockRoutes = options.mockRoutes ?? process.env.NODE_ENV !== "production";
   // Above worst-case Argon2id hashing plus the database call, so a slow sign-up that commits is not
   // reported to the client as unavailable.
   const timeoutMs = options.timeoutMs ?? 15_000;
@@ -29,7 +32,7 @@ export function registerAuthProxyRoutes(app: FastifyInstance, options: AuthProxy
     ...([SIGN_UP_PATH, SIGN_IN_PATH] as const).map((url) => ({ method: "POST" as const, url, config: { rateLimit: { max: CREDENTIAL_RATE_LIMITS[url], timeWindow: 60 * 1000 } } })),
     ...ACCOUNT_ROUTES.map((route) => ({ method: route.method, url: route.url, config: route.rateLimit ? { rateLimit: route.rateLimit } : {} })),
     // The mock provider's form exists only outside production.
-    ...OAUTH_ROUTES.filter((route) => !route.mockOnly || process.env.NODE_ENV !== "production").map((route) => ({
+    ...OAUTH_ROUTES.filter((route) => !route.mockOnly || mockRoutes).map((route) => ({
       method: route.method,
       url: route.url,
       config: route.rateLimit ? { rateLimit: route.rateLimit } : {},

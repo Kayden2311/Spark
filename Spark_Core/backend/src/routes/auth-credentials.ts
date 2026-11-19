@@ -4,6 +4,7 @@ import type { Pool } from "pg";
 
 import { hashPassword, verifyPassword } from "../infrastructure/database/password.js";
 import { SESSION_TTL_SECONDS, hashSessionToken, newSessionToken, readSessionTokenHash, startSession } from "../infrastructure/database/session.js";
+import { principalBody } from "./principal-body.js";
 import { problem, setSessionCookie } from "./responses.js";
 
 // Credential operations run only in the auth process, the sole holder of the spark_auth connection.
@@ -195,21 +196,7 @@ export function registerCredentialRoutes(app: FastifyInstance, options: Credenti
 
       setSessionCookie(reply, session.token, SESSION_TTL_SECONDS);
 
-      const primaryRole = principal.platformRoles[0] ?? principal.workspaces[0]?.role ?? "member";
-      return reply.code(200).send({
-        user: {
-          id: principal.userId,
-          email: normalizedEmail,
-          displayName: principal.displayName,
-          avatarUrl: principal.avatarUrl,
-          role: primaryRole,
-          platformRoles: principal.platformRoles,
-          emailVerified: principal.emailVerified,
-        },
-        workspace: principal.workspaces[0] ?? null,
-        workspaces: principal.workspaces,
-        platformRoles: principal.platformRoles,
-      });
+      return reply.code(200).send(principalBody(principal, normalizedEmail));
     },
   );
 }

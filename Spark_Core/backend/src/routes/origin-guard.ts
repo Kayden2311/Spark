@@ -11,11 +11,11 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
  * from same-site hosts that are not an allowed frontend origin (a sibling subdomain or preview host).
  * Requests without browser metadata (server-to-server calls, tests) carry no Origin and pass through.
  */
-export function registerOriginGuard(app: FastifyInstance, allowedOrigins: readonly string[]): void {
+export function registerOriginGuard(app: FastifyInstance, allowedOrigins: readonly string[], options: { readonly mockRoutes: boolean }): void {
   app.addHook("onRequest", async (request, reply) => {
     if (SAFE_METHODS.has(request.method) || !request.url.startsWith("/api/v1/")) return;
-    // The mock provider's form posts from the API's own origin (development only; the route is absent in production).
-    if (request.url.split("?")[0] === OAUTH_MOCK_AUTHORIZE_PATH) return;
+    // The mock provider's form posts from the API's own origin; exempt only while the mock routes exist (never in production).
+    if (options.mockRoutes && request.url.split("?")[0] === OAUTH_MOCK_AUTHORIZE_PATH) return;
     const site = request.headers["sec-fetch-site"];
     const origin = request.headers.origin;
     if (site === "cross-site" || (typeof origin === "string" && !allowedOrigins.includes(origin))) {

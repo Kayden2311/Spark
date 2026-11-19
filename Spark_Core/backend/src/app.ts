@@ -21,7 +21,8 @@ import { buildOAuthProviders, type OAuthProvider, type OAuthProviderId } from ".
 import { MockOAuthProvider } from "./modules/oauth/mock.js";
 import { registerIdentityRoutes } from "./routes/oauth-identities.js";
 import { registerMockOAuthRoutes } from "./routes/oauth-mock.js";
-import { redactOAuthUrl } from "./routes/oauth-routes-table.js";
+import { OAUTH_SIGNUP_COOKIE, OAUTH_STATE_COOKIE, isOAuthRedirectRoute, redactOAuthUrl } from "./routes/oauth-routes-table.js";
+import { clearOAuthCookie } from "./routes/responses.js";
 import { registerOAuthRoutes } from "./routes/oauth.js";
 import { registerHealthRoute } from "./routes/health.js";
 import { RequestMetrics } from "./infrastructure/metrics.js";
@@ -61,6 +62,8 @@ interface BaseAppOptions {
   readonly acceptRequestId?: boolean;
   readonly rateLimitMax: number;
   readonly rateLimitWindowMs: number;
+  /** Web app origin: a rate-limited OAuth start or callback redirects to its login page. */
+  readonly appBaseUrl: string;
   /** Redis key prefix; each process needs its own so one request is not counted twice. */
   readonly rateLimitNamespace: string;
   readonly redis?: Redis | undefined;
@@ -148,6 +151,16 @@ async function createBaseApp(options: BaseAppOptions): Promise<FastifyInstance> 
 
   app.setErrorHandler(async (error, request, reply) => {
     const code = statusCode(error);
+    if (code === 429 && isOAuthRedirectRoute(request.method, request.routeOptions.url)) {
+      // Retry-After (set by the limiter) is kept; the flow cookies are cleared so the person can start over later.
+      clearOAuthCookie(reply, OAUTH_STATE_COOKIE);
+      clearOAuthCookie(reply, OAUTH_SIGNUP_COOKIE);
+      return reply
+        .code(302)
+        .header("Cache-Control", "private, no-store")
+        .header("Location", `${options.appBaseUrl}/login?oauth_error=rate_limited`)
+        .send();
+    }
     if (code >= 500) {
       request.log.error({ err: error }, "Request failed");
     }
@@ -226,6 +239,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     corsOrigins: config.corsOrigins,
     rateLimitMax: config.rateLimitMax,
     rateLimitWindowMs: config.rateLimitWindowMs,
+    appBaseUrl: config.appBaseUrl,
     redis: options.redis,
     rateLimit: options.rateLimit,
     logger: options.logger,
@@ -236,8 +250,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     metrics.record(request.method, request.routeOptions.url ?? "unmatched", reply.statusCode, reply.elapsedTime);
   });
   app.addHook("onClose", async () => metrics.close());
-  registerOriginGuard(app, config.corsOrigins);
-  registerAuthProxyRoutes(app, { authServiceUrl: config.authServiceUrl, fetchImpl: options.fetchImpl });
+  // The mock provider's form exists (and is exempt from the origin guard) only outside production.
+  const mockRoutes = process.env.NODE_ENV !== "production";
+  registerOriginGuard(app, config.corsOrigins, { mockRoutes });
+  registerAuthProxyRoutes(app, { authServiceUrl: config.authServiceUrl, fetchImpl: options.fetchImpl, mockRoutes });
   if (options.pool) {
     registerAuthRoutes(app, { pool: options.pool });
     registerAdminRoutes(app, { pool: options.pool, redis: options.redis, metrics });
@@ -258,6 +274,7 @@ export async function buildAuthApp(options: BuildAuthAppOptions): Promise<Fastif
     trustedProxies: config.trustedProxies,
     rateLimitMax: config.rateLimitMax,
     rateLimitWindowMs: config.rateLimitWindowMs,
+    appBaseUrl: config.appBaseUrl,
     redis: options.redis,
     rateLimit: options.rateLimit,
     logger: options.logger,

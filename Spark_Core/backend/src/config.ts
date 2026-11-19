@@ -13,6 +13,8 @@ export interface AppConfig {
   readonly redisUrl: string;
   readonly rateLimitMax: number;
   readonly rateLimitWindowMs: number;
+  /** Origin (plus optional path) of the web app, without a trailing slash; a rate-limited OAuth start redirects to its login page. */
+  readonly appBaseUrl: string;
 }
 
 /** Configuration of the auth process: only the login-only database role, never the runtime role. */
@@ -183,6 +185,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     redisUrl,
     rateLimitMax: integer(env.RATE_LIMIT_MAX, 120, "RATE_LIMIT_MAX"),
     rateLimitWindowMs: integer(env.RATE_LIMIT_WINDOW_MS, 60_000, "RATE_LIMIT_WINDOW_MS"),
+    appBaseUrl: appBaseUrl(required(env, "APP_BASE_URL", production ? "" : "http://localhost:3000"), production),
   };
 }
 

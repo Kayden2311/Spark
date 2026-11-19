@@ -106,6 +106,7 @@ describe("Spark API", () => {
       REDIS_URL: "rediss://redis.internal:6380",
       CORS_ORIGINS: "https://spark.example",
       TRUSTED_PROXIES: "10.0.0.0/8",
+      APP_BASE_URL: "https://spark.example",
     };
 
     expect(loadConfig(base).authServiceUrl).toBe("https://auth.internal:4100");
@@ -122,6 +123,9 @@ describe("Spark API", () => {
     expect(() => loadConfig({ ...base, REDIS_URL: "redis://redis.internal" })).toThrow();
     expect(() => loadConfig({ ...base, CORS_ORIGINS: "http://spark.example" })).toThrow();
     expect(() => loadConfig({ ...base, TRUSTED_PROXIES: "0.0.0.0/0" })).toThrow();
+    // Rate-limited OAuth navigations redirect to the web app, so the API needs its origin.
+    expect(loadConfig(base).appBaseUrl).toBe("https://spark.example");
+    expect(() => loadConfig({ ...base, APP_BASE_URL: undefined })).toThrow("APP_BASE_URL");
   });
 
   it("keeps the auth process separate from runtime credentials", () => {
