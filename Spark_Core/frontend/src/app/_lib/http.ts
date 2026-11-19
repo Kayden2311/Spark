@@ -14,6 +14,8 @@ export class ApiError extends Error {
 }
 
 export const SESSION_EXPIRED_EVENT = "spark:session-expired";
+/** Raised when any API answers 403 `email_unverified`; the auth provider sends the person to /verify-email. */
+export const EMAIL_UNVERIFIED_EVENT = "spark:email-unverified";
 
 export const NETWORK_ERROR_MESSAGE = "Spark could not be reached. Check your connection and try again.";
 
@@ -40,6 +42,7 @@ export async function toApiError(response: Response, fallbacks: Record<number, s
   }
   // Server-side detail is written for people, except generic 5xx text, which we replace. The API's own
   // "database unavailable" explanation is kept, because it says exactly what is wrong.
+  if (response.status === 403 && code === "email_unverified" && typeof window !== "undefined") window.dispatchEvent(new Event(EMAIL_UNVERIFIED_EVENT));
   const message = (response.status >= 500 && code !== "database_unavailable") || !detail ? fallbacks[response.status] ?? "Something went wrong on our side. Try again in a moment." : detail;
   return new ApiError(response.status, code, message, parsed);
 }

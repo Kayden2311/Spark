@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { accountApi } from "../../_lib/account";
+import { isUnverified } from "../../_lib/email-gate";
 import { useAuth } from "../../auth-context";
 import { SparkLogo as SparkMark } from "../../brand/spark-logo";
 import { initials } from "../../components";
@@ -122,6 +124,26 @@ export default function AcceptInvitationPage() {
     setJoining(true);
     setJoinError(null);
     try {
+      // The emailed token proves inbox access, so an unverified account whose address matches is verified here,
+      // without a detour through /verify-email.
+      if (isUnverified(user)) {
+        try {
+          await accountApi("/email-verification/invitation", { body: { token: state.token } });
+        } catch (proofError) {
+          if (proofError instanceof ApiError && proofError.status === 409 && proofError.code === "email_mismatch") {
+            setJoining(false);
+            setMismatch(true);
+            return;
+          }
+          if (proofError instanceof ApiError && proofError.status === 404) {
+            store(null);
+            setJoining(false);
+            setState({ kind: "terminal", reason: "invalid" });
+            return;
+          }
+          throw proofError;
+        }
+      }
       const { data } = await workspaceApi<AcceptedInvitation>("/invitations/accept", { method: "POST", body: { token: state.token } });
       store(null);
       await refreshSession();

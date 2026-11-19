@@ -26,6 +26,7 @@ The backend runs as three processes from one build (see [database schema: runtim
 
 - [ ] **Keep `WORKER_DATABASE_URL` in the worker's secrets only.** The API and auth processes refuse to start in production when it is set, and the worker refuses `DATABASE_URL`, `AUTH_DATABASE_URL` and `MIGRATION_DATABASE_URL`. `spark_worker` can claim and settle outbox events and issue invitation tokens, so treat it like any other database secret.
 - [ ] **Provision `SMTP_URL` with the provider's credentials as a worker-only secret, and make sure the connection is encrypted.** Use `smtps://` (implicit TLS, usually port 465) or `smtp://` on a port where the provider supports STARTTLS (usually 587). In production the worker sets nodemailer `requireTLS`, so a server without STARTTLS fails the send instead of falling back to plain text, and it rejects query options in `SMTP_URL`. Set `EMAIL_FROM` to an address on a domain with SPF and DKIM configured for the provider.
+- [ ] **Know that the worker also sends the account emails** (confirm your email, reset your password). SMTP must be configured and verified before launch: without it, new sign-ups cannot verify their address and are locked out of every workspace page, and nobody can reset a password. Links are built from `APP_BASE_URL` and carry the token only in the URL fragment.
 - [ ] **Set `APP_BASE_URL` to the public HTTPS web app URL.** Invitation links are built from it; the worker refuses a non-HTTPS value in production.
 - [ ] **Run a single worker instance**, or accept occasional duplicate emails. Claims use `SKIP LOCKED` and leases, so several workers never lose events, but delivery is at least once: an event whose lease expires mid-send can be sent again, and each send issues a new invitation link that replaces the previous one.
 - [ ] **Do not deploy Mailpit.** It is the local development SMTP catcher only and keeps no messages across restarts.
@@ -36,6 +37,7 @@ The backend runs as three processes from one build (see [database schema: runtim
 - [ ] Sign-up, sign-in, `/me` and sign-out work through the public API URL.
 - [ ] Connecting to the auth port from outside the private network fails.
 - [ ] Two clients from different IPs get separate sign-in rate limits.
+- [ ] A new sign-up receives the confirmation email with an HTTPS `/verify-email#token=...` link and confirming it opens the workspace; "Forgot password" sends a reset email for a real address and nothing for an unknown one (same screen for both).
 - [ ] The worker logs `Worker started`, and an invitation sent through the API arrives in a real inbox with an HTTPS accept link.
 
 ## Follow-ups to consider

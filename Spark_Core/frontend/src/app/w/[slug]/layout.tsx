@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, type ReactNode } from "react";
 
+import { useEmailGate } from "../../_lib/email-gate";
 import { useAuth } from "../../auth-context";
 import { WorkspaceShell } from "../../components";
 import { WorkspaceSplash } from "../_components/splash";
@@ -29,7 +30,8 @@ export default function WorkspaceLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { isAuthenticated, isLoading, refreshSession } = useAuth();
-  const ready = !isLoading && isAuthenticated;
+  const unverified = useEmailGate();
+  const ready = !isLoading && isAuthenticated && !unverified;
   const { data: workspace, error, errorStatus, loading, reload } = useWorkspaceData<Workspace>(ready && slug ? `/workspaces/by-slug/${encodeURIComponent(slug)}` : null);
   const notFound = errorStatus === 404;
   // A refresh that failed keeps the last good copy; only show it while it still belongs to this slug.

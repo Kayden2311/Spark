@@ -8,6 +8,9 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useRouter } from "next/navigation";
+
+import { EMAIL_UNVERIFIED_EVENT } from "./_lib/http";
 
 const API_BASE = "";
 
@@ -16,6 +19,8 @@ export interface AuthUser {
   email: string;
   displayName: string;
   avatarUrl: string | null;
+  /** False until the primary email is confirmed; the API refuses workspace and member calls until then. */
+  emailVerified?: boolean;
   role?: string;
   platformRoles?: string[];
 }
@@ -55,6 +60,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [workspaces, setWorkspaces] = useState<AuthWorkspace[]>([]);
   const [platformRoles, setPlatformRoles] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const router = useRouter();
+
+  // Fallback for the /me flag: any API answering 403 `email_unverified` means the person must verify first.
+  useEffect(() => {
+    const onUnverified = () => {
+      setUser((current) => (current ? { ...current, emailVerified: false } : current));
+      if (window.location.pathname !== "/verify-email") router.push("/verify-email");
+    };
+    window.addEventListener(EMAIL_UNVERIFIED_EVENT, onUnverified);
+    return () => window.removeEventListener(EMAIL_UNVERIFIED_EVENT, onUnverified);
+  }, [router]);
 
   const refreshSession = useCallback(async () => {
     try {

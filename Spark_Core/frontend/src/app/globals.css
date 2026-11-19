@@ -2067,6 +2067,66 @@ button, a { -webkit-tap-highlight-color: transparent; }
   color: #b91c1c;
 }
 
+.authNoticeBanner {
+  padding: 0.75rem 0.9rem;
+  margin-bottom: 1.2rem;
+  border-radius: 0.6rem;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  color: #166534;
+}
+
+.authActions {
+  display: grid;
+  gap: 0.6rem;
+  margin-top: 1.1rem;
+}
+
+.authSecondaryBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.6rem;
+  padding: 0 1rem;
+  border: 1px solid #d5deec;
+  border-radius: 0.7rem;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: inherit;
+  background: #fff;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.authSecondaryBtn:hover:not(:disabled) {
+  background: #f1f5fb;
+}
+
+.authSecondaryBtn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.authLinkBtn {
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-decoration: underline;
+  background: none;
+  cursor: pointer;
+}
+
+.authSubmitBtn.authLinkLike {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+
 .authAlertBanner svg {
   width: 1.15rem;
   height: 1.15rem;

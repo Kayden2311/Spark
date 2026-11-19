@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { useAuth } from "../auth-context";
+import { isInvitationPath, VERIFY_EMAIL_PATH } from "../_lib/email-gate";
 import { safeRedirect } from "../safe-redirect";
 import { HeroParticles } from "../hero-particles";
 import { SparkLogo as SparkMark } from "../brand/spark-logo";
@@ -111,11 +112,8 @@ function SignupForm() {
     setIsSubmitting(false);
 
     if (result.success) {
-      if (redirectQuery) {
-        router.push(redirectQuery);
-      } else {
-        router.push("/workspace");
-      }
+      // A new account is unverified: it confirms its email first, unless an invitation link proves the inbox.
+      router.push(isInvitationPath(redirectQuery) && redirectQuery ? redirectQuery : VERIFY_EMAIL_PATH);
     } else {
       setError(result.error || "Registration failed.");
     }
