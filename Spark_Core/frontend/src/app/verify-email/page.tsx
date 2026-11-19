@@ -2,14 +2,14 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { AccountError, USED_LINK, accountApi, linkProblem, takeFragmentToken, waitPhrase } from "../_lib/account";
 import { isUnverified } from "../_lib/email-gate";
 import { useAuth } from "../auth-context";
 import { SparkLogo as SparkMark } from "../brand/spark-logo";
 
-type Confirm = { kind: "idle" } | { kind: "working" } | { kind: "done" } | { kind: "failed"; reason: "expired" | "used" | "error"; message: string };
+type Confirm = { kind: "idle" } | { kind: "working" } | { kind: "done" } | { kind: "failed"; reason: "expired" | "used" | "retry"; message: string };
 
 export default function VerifyEmailPage() {
   const router = useRouter();
@@ -19,6 +19,29 @@ export default function VerifyEmailPage() {
   const [problem, setProblem] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const started = useRef(false);
+  // Kept only in memory (the fragment is already gone from the address bar) so a transient failure can be retried.
+  const token = useRef<string | null>(null);
+
+  const confirmToken = useCallback((value: string) => {
+    setConfirm({ kind: "working" });
+    accountApi("/email-verification/confirm", { body: { token: value } })
+      .then(async () => {
+        token.current = null;
+        setConfirm({ kind: "done" });
+        await refreshSession();
+      })
+      .catch((error: unknown) => {
+        const known = linkProblem(error);
+        if (known) {
+          token.current = null;
+          setConfirm({ kind: "failed", reason: known.kind, message: known.message });
+        } else if (error instanceof AccountError && error.status === 429) {
+          setConfirm({ kind: "failed", reason: "retry", message: `Too many attempts. Try again in ${waitPhrase(error.retryAfter)}.` });
+        } else {
+          setConfirm({ kind: "failed", reason: "retry", message: error instanceof Error ? error.message : "Something went wrong. Try again." });
+        }
+      });
+  }, [refreshSession]);
 
   // The emailed link carries the token in the fragment. It is read once, removed from the address bar, and kept
   // only in this closure: it is never rendered or logged.
@@ -31,17 +54,9 @@ export default function VerifyEmailPage() {
       queueMicrotask(() => setConfirm({ kind: "failed", reason: "used", message: USED_LINK }));
       return;
     }
-    queueMicrotask(() => setConfirm({ kind: "working" }));
-    accountApi("/email-verification/confirm", { body: { token: found.token } })
-      .then(async () => {
-        setConfirm({ kind: "done" });
-        await refreshSession();
-      })
-      .catch((error: unknown) => {
-        const known = linkProblem(error);
-        setConfirm({ kind: "failed", reason: known?.kind ?? "error", message: known?.message ?? (error instanceof Error ? error.message : "Something went wrong. Try again.") });
-      });
-  }, [refreshSession]);
+    token.current = found.token;
+    queueMicrotask(() => confirmToken(found.token));
+  }, [confirmToken]);
 
   const verified = isAuthenticated && !isUnverified(user);
   // Someone who is already verified has nothing to do here, unless they just confirmed and are looking at the result.
@@ -108,11 +123,15 @@ export default function VerifyEmailPage() {
   } else if (confirm.kind === "failed") {
     body = (
       <>
-        <h1 className="authHeading">{confirm.reason === "expired" ? "Link expired" : "Link not valid"}</h1>
+        <h1 className="authHeading">{confirm.reason === "expired" ? "Link expired" : confirm.reason === "retry" ? "Something went wrong" : "Link not valid"}</h1>
         <div className="authAlertBanner" role="alert"><span>{confirm.message}</span></div>
         {feedback}
         <div className="authActions">
-          {isAuthenticated && isUnverified(user) ? resendButton : <Link className="authSubmitBtn authLinkLike" href={`/login?redirect=${encodeURIComponent("/verify-email")}`}>Sign in to request a new link</Link>}
+          {confirm.reason === "retry" ? (
+            <button className="authSubmitBtn" onClick={() => token.current && confirmToken(token.current)} type="button">Try again</button>
+          ) : isAuthenticated && isUnverified(user) ? resendButton : isAuthenticated ? (
+            <Link className="authSubmitBtn authLinkLike" href="/workspace">Continue</Link>
+          ) : <Link className="authSubmitBtn authLinkLike" href={`/login?redirect=${encodeURIComponent("/verify-email")}`}>Sign in to request a new link</Link>}
         </div>
       </>
     );

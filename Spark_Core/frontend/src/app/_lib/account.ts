@@ -49,6 +49,19 @@ export function takeFragmentToken(): FragmentToken {
   return token && TOKEN_PATTERN.test(token) ? { kind: "token", token } : { kind: "invalid" };
 }
 
+/** The emailed invitation token lives here between the link and the accept call (never in a URL or query string). */
+export const INVITE_TOKEN_KEY = "spark:invite-token";
+
+/** The stored invitation token if it looks like one, else null. Used to prove the inbox when signing up from an invitation. */
+export function readInviteToken(): string | null {
+  try {
+    const stored = window.sessionStorage.getItem(INVITE_TOKEN_KEY);
+    return stored && TOKEN_PATTERN.test(stored) ? stored : null;
+  } catch {
+    return null;
+  }
+}
+
 export const EXPIRED_LINK = "This link has expired. Request a new one.";
 export const USED_LINK = "This link was already used or isn't valid.";
 

@@ -7,7 +7,11 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { USED_LINK, accountApi, linkProblem, passwordProblem, takeFragmentToken } from "../_lib/account";
 import { SparkLogo as SparkMark } from "../brand/spark-logo";
 
-type LinkState = { kind: "ready" } | { kind: "blocked"; reason: "expired" | "used"; message: string };
+type LinkState = { kind: "ready" } | { kind: "blocked"; reason: "expired" | "used" | "missing"; message: string };
+
+// No fragment means the token was already read once (reload, back/forward) or the link was cut short. The link
+// itself may still be valid, so do not call it used.
+const MISSING_LINK = "Open the link from your email again to choose a new password.";
 
 export default function ResetPasswordPage() {
   const router = useRouter();
@@ -26,6 +30,8 @@ export default function ResetPasswordPage() {
     if (found.kind === "token") {
       token.current = found.token;
       queueMicrotask(() => setLink({ kind: "ready" }));
+    } else if (found.kind === "none") {
+      queueMicrotask(() => setLink({ kind: "blocked", reason: "missing", message: MISSING_LINK }));
     } else {
       queueMicrotask(() => setLink({ kind: "blocked", reason: "used", message: USED_LINK }));
     }

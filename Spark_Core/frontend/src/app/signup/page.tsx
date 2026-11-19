@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { useAuth } from "../auth-context";
+import { readInviteToken } from "../_lib/account";
 import { isInvitationPath, VERIFY_EMAIL_PATH } from "../_lib/email-gate";
 import { safeRedirect } from "../safe-redirect";
 import { HeroParticles } from "../hero-particles";
@@ -108,12 +109,16 @@ function SignupForm() {
     setError(null);
     setIsSubmitting(true);
 
-    const result = await signup(displayName, email, password);
+    // Only the invitation flow carries the emailed token (kept in session storage by the accept page): it proves
+    // the inbox, so the new account starts verified and no confirmation email is sent.
+    const fromInvitation = isInvitationPath(redirectQuery);
+    const invitationToken = fromInvitation ? readInviteToken() : null;
+    const result = await signup(displayName, email, password, invitationToken ?? undefined);
     setIsSubmitting(false);
 
     if (result.success) {
       // A new account is unverified: it confirms its email first, unless an invitation link proves the inbox.
-      router.push(isInvitationPath(redirectQuery) && redirectQuery ? redirectQuery : VERIFY_EMAIL_PATH);
+      router.push(fromInvitation && redirectQuery ? redirectQuery : VERIFY_EMAIL_PATH);
     } else {
       setError(result.error || "Registration failed.");
     }

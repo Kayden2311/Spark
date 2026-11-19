@@ -83,12 +83,21 @@ describe("reset password page", () => {
     expect(await screen.findByText("This link was already used or isn't valid.")).toBeInTheDocument();
   });
 
-  it("shows the invalid copy when the page opens without a token", async () => {
+  it("tells a reload to open the emailed link again instead of calling it used", async () => {
     window.history.replaceState(null, "", "/reset-password");
+    const calls = mockApi({});
+    render(<ResetPasswordPage />);
+    expect(await screen.findByText("Open the link from your email again to choose a new password.")).toBeInTheDocument();
+    expect(screen.queryByText("This link was already used or isn't valid.")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("New password")).not.toBeInTheDocument();
+    expect(calls).toEqual([]);
+  });
+
+  it("shows the invalid copy for a malformed fragment token", async () => {
+    window.history.replaceState(null, "", "/reset-password#token=nope");
     mockApi({});
     render(<ResetPasswordPage />);
     expect(await screen.findByText("This link was already used or isn't valid.")).toBeInTheDocument();
-    expect(screen.queryByLabelText("New password")).not.toBeInTheDocument();
   });
 });
 

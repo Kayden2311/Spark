@@ -10,7 +10,7 @@ import {
 } from "react";
 import { useRouter } from "next/navigation";
 
-import { EMAIL_UNVERIFIED_EVENT } from "./_lib/http";
+import { EMAIL_UNVERIFIED_EVENT, SESSION_EXPIRED_EVENT } from "./_lib/http";
 
 const API_BASE = "";
 
@@ -39,7 +39,8 @@ export interface AuthContextType {
   isAuthenticated: boolean;
   isLoading: boolean;
   login: (email: string, password: string) => Promise<{ success: boolean; error?: string; user?: AuthUser; platformRoles?: string[] }>;
-  signup: (displayName: string, email: string, password: string) => Promise<{ success: boolean; error?: string; user?: AuthUser }>;
+  /** `invitationToken` is sent only when the sign-up comes from an emailed workspace invitation (it proves the inbox). */
+  signup: (displayName: string, email: string, password: string, invitationToken?: string) => Promise<{ success: boolean; error?: string; user?: AuthUser }>;
   logout: () => Promise<void>;
   refreshSession: () => Promise<void>;
 }
@@ -71,6 +72,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     window.addEventListener(EMAIL_UNVERIFIED_EVENT, onUnverified);
     return () => window.removeEventListener(EMAIL_UNVERIFIED_EVENT, onUnverified);
   }, [router]);
+
+  // Any API answering 401 means the session is gone (revoked elsewhere, expired). Forget the user right away, so
+  // /login does not see a stale "authenticated" state and bounce the person back to the page that just failed.
+  useEffect(() => {
+    const onExpired = () => {
+      setUser(null);
+      setWorkspaces([]);
+      setPlatformRoles([]);
+      setIsLoading(false);
+    };
+    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+  }, []);
 
   const refreshSession = useCallback(async () => {
     try {
@@ -188,6 +202,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     displayName: string,
     email: string,
     password: string,
+    invitationToken?: string,
   ): Promise<{ success: boolean; error?: string; user?: AuthUser }> => {
     setIsLoading(true);
     try {
@@ -198,7 +213,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           "Content-Type": "application/json",
           Accept: "application/json, application/problem+json",
         },
-        body: JSON.stringify({ displayName, email, password }),
+        body: JSON.stringify(invitationToken ? { displayName, email, password, invitationToken } : { displayName, email, password }),
       });
 
       if (res.ok) {

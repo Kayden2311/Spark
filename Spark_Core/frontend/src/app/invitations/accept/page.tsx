@@ -4,15 +4,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
-import { accountApi } from "../../_lib/account";
+import { INVITE_TOKEN_KEY, accountApi } from "../../_lib/account";
 import { isUnverified } from "../../_lib/email-gate";
 import { useAuth } from "../../auth-context";
 import { SparkLogo as SparkMark } from "../../brand/spark-logo";
 import { initials } from "../../components";
 import { ApiError, SESSION_EXPIRED_EVENT, messageOf, roleLabel, workspaceApi, type AcceptedInvitation, type InvitationPreview } from "../../w/_lib/api";
 
-/** The emailed token lives here between the link and the accept call, so sign-in and sign-up can come back to it. */
-const INVITE_TOKEN_KEY = "spark:invite-token";
 const TOKEN_PATTERN = /^[0-9a-f]{64}$/u;
 const RETURN_TO = "/invitations/accept";
 

@@ -211,4 +211,37 @@ describe("sign-up from an invitation", () => {
     await userEvent.click(screen.getByRole("button", { name: "Create account" }));
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/invitations/accept"));
   });
+
+  async function fillAndSubmit() {
+    render(<SignupPage />);
+    await userEvent.type(screen.getByLabelText(/Full name/), "Blake Rivers");
+    await userEvent.type(screen.getByLabelText("Work email"), "blake@example.com");
+    await userEvent.type(screen.getByLabelText("Password (min 12 characters)"), "a-long-password-123");
+    await userEvent.click(screen.getByRole("button", { name: "Create account" }));
+  }
+
+  it("sends the stored invitation token with the sign-up that came from the accept page", async () => {
+    window.sessionStorage.setItem(STORAGE_KEY, TOKEN);
+    auth.signup.mockClear();
+    search.params = new URLSearchParams("redirect=/invitations/accept");
+    await fillAndSubmit();
+    await waitFor(() => expect(auth.signup).toHaveBeenCalledWith("Blake Rivers", "blake@example.com", "a-long-password-123", TOKEN));
+    // The token never goes into a URL.
+    expect(router.push).toHaveBeenCalledWith("/invitations/accept");
+  });
+
+  it("never sends an invitation token in an ordinary sign-up, even if one is stored", async () => {
+    window.sessionStorage.setItem(STORAGE_KEY, TOKEN);
+    auth.signup.mockClear();
+    await fillAndSubmit();
+    await waitFor(() => expect(auth.signup).toHaveBeenCalledWith("Blake Rivers", "blake@example.com", "a-long-password-123", undefined));
+  });
+
+  it("sends no token from the accept page when the stored value is malformed", async () => {
+    window.sessionStorage.setItem(STORAGE_KEY, "not-a-token");
+    auth.signup.mockClear();
+    search.params = new URLSearchParams("redirect=/invitations/accept");
+    await fillAndSubmit();
+    await waitFor(() => expect(auth.signup).toHaveBeenCalledWith("Blake Rivers", "blake@example.com", "a-long-password-123", undefined));
+  });
 });

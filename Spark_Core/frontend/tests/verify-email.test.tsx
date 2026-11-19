@@ -107,6 +107,44 @@ describe("verify email page", () => {
     expect(await screen.findByText("This link was already used or isn't valid.")).toBeInTheDocument();
   });
 
+  it("does not call a rate-limited confirm 'Link not valid', and retries with the token kept in memory", async () => {
+    let attempt = 0;
+    const calls = mockApi({
+      "POST /api/v1/auth/email-verification/confirm": () => {
+        attempt += 1;
+        return attempt === 1
+          ? new Response(JSON.stringify({ code: "rate_limit_exceeded" }), { status: 429, headers: { "content-type": "application/json", "Retry-After": "600" } })
+          : new Response(JSON.stringify({ status: "verified" }), { status: 200, headers: { "content-type": "application/json" } });
+      },
+    });
+    window.history.replaceState(null, "", `/verify-email#token=${TOKEN}`);
+    render(<VerifyEmailPage />);
+    expect(await screen.findByRole("heading", { name: "Something went wrong" })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Too many attempts. Try again in 10 minutes.");
+    expect(screen.queryByText("Link not valid")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("heading", { name: "Email confirmed" })).toBeInTheDocument();
+    expect(calls.map((call) => call.body)).toEqual([{ token: TOKEN }, { token: TOKEN }]);
+  });
+
+  it("offers a retry after a network error", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("failed to fetch"); }));
+    window.history.replaceState(null, "", `/verify-email#token=${TOKEN}`);
+    render(<VerifyEmailPage />);
+    expect(await screen.findByRole("heading", { name: "Something went wrong" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+
+  it("lets a verified signed-in person with a used link continue", async () => {
+    auth.user = { ...unverified, emailVerified: true };
+    mockApi({ "POST /api/v1/auth/email-verification/confirm": json({ code: "invalid_token" }, 400) });
+    window.history.replaceState(null, "", `/verify-email#token=${TOKEN}`);
+    render(<VerifyEmailPage />);
+    expect(await screen.findByText("This link was already used or isn't valid.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Continue" })).toHaveAttribute("href", "/workspace");
+    expect(screen.queryByRole("link", { name: /Sign in to request/ })).not.toBeInTheDocument();
+  });
+
   it("rejects a malformed fragment token without calling the API", async () => {
     const calls = mockApi({});
     window.history.replaceState(null, "", "/verify-email#token=nope");

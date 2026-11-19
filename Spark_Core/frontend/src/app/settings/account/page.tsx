@@ -7,7 +7,7 @@ import { PageTitle, WorkspaceShell } from "../../components";
 import { AccountError, accountApi, passwordProblem } from "../../_lib/account";
 import { useEmailGate } from "../../_lib/email-gate";
 import { useAuth } from "../../auth-context";
-import { SESSION_EXPIRED_EVENT, messageOf } from "../../w/_lib/api";
+import { messageOf } from "../../w/_lib/api";
 import { SettingsNav } from "../_components/settings-nav";
 
 interface DeviceSession {
@@ -226,10 +226,7 @@ function Account() {
     if (!isLoading && !isAuthenticated) toLogin();
   }, [isAuthenticated, isLoading, toLogin]);
 
-  useEffect(() => {
-    window.addEventListener(SESSION_EXPIRED_EVENT, toLogin);
-    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, toLogin);
-  }, [toLogin]);
+  // A 401 anywhere fires SESSION_EXPIRED_EVENT; AuthProvider clears the user and the effect above sends them to sign in.
 
   const ready = !isLoading && isAuthenticated && !unverified;
 
