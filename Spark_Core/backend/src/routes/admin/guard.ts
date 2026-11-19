@@ -2,7 +2,7 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import type { Pool, PoolClient } from "pg";
 
 import { loadSessionPrincipal, readSessionTokenHash, withSessionContext } from "../../infrastructure/database/session.js";
-import { problem } from "../responses.js";
+import { emailUnverified, problem } from "../responses.js";
 import { MUTATION_RATE_LIMIT, databaseDenial, expectOutcome, idParams, invalidInputDetail, isInvalidParameter, pageQueryProperties, readCursor } from "../session-guard.js";
 
 export { MUTATION_RATE_LIMIT, expectOutcome, idParams, pageQueryProperties, readCursor };
@@ -70,6 +70,10 @@ export function createStaffGuard(pool: Pool): StaffGuard {
       const principal = await loadSessionPrincipal(pool, tokenHash);
       if (!principal) {
         void problem(request, reply, 401, "Unauthorized", "session_expired", "Session expired or invalid.");
+        return null;
+      }
+      if (!principal.emailVerified) {
+        void emailUnverified(request, reply);
         return null;
       }
       if (!principal.platformRoles.some((role) => roles.includes(role as PlatformRole))) {

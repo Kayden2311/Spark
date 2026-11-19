@@ -38,6 +38,15 @@ describe("runtime role probe", () => {
     await expect(assertRuntimeRole(probe({ ...base, role: "spark_app", starts_sessions: false, memberships: 1 }))).rejects.toThrow("must not be able to create sessions");
   });
 
+  it("probes all thirteen credential functions, the invitation proof included", async () => {
+    const { pool, calls } = fakePool([["pg_roles", () => [{ ...base, role: "spark_app", starts_sessions: false }]]]);
+    await assertRuntimeRole(pool);
+    const sql = calls[0]?.sql ?? "";
+    expect(sql).toContain("spark.auth_verify_email_by_invitation(bytea,bytea)");
+    expect(sql).toContain("HAVING count(f.oid) = 13");
+    expect(sql.match(/to_regprocedure\('spark\.auth_/gu)).toHaveLength(13);
+  });
+
   it("fails closed against an unmigrated database", async () => {
     await expect(assertRuntimeRole(probe({ ...base, role: "spark_app", starts_sessions: null }))).rejects.toThrow("not connected to a migrated");
   });

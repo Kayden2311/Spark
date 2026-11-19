@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { buildApp, buildAuthApp } from "../src/app.js";
 import { loadAuthConfig, loadConfig } from "../src/config.js";
 import { hashPassword } from "../src/infrastructure/database/password.js";
+import { ACCOUNT_ROUTES } from "../src/routes/account-routes.js";
 import { fakePool, principalRow } from "./fake-pool.js";
 
 const open: FastifyInstance[] = [];
@@ -106,5 +107,79 @@ describe("API forwarding to the auth process", () => {
     const response = await app.inject({ method: "POST", url: "/api/v1/auth/password/sign-up", payload: { displayName: "A", email: "a@example.com", password: "a-long-password-123" } });
     expect(response.statusCode).toBe(503);
     expect(response.json()).toMatchObject({ code: "auth_unavailable" });
+  });
+});
+
+describe("API forwarding of account-security routes", () => {
+  const token = "ab".repeat(32);
+  const id = "22222222-2222-4222-8222-222222222222";
+  const requests = [
+    { method: "POST", url: "/api/v1/auth/email-verification", payload: undefined },
+    { method: "POST", url: "/api/v1/auth/email-verification/confirm", payload: { token } },
+    { method: "POST", url: "/api/v1/auth/email-verification/invitation", payload: { token } },
+    { method: "POST", url: "/api/v1/auth/password/forgot", payload: { email: "a@example.com" } },
+    { method: "POST", url: "/api/v1/auth/password/reset", payload: { token, password: "a-long-password-123" } },
+    { method: "POST", url: "/api/v1/auth/password/change", payload: { currentPassword: "x", newPassword: "a-long-password-123" } },
+    { method: "GET", url: "/api/v1/auth/sessions", payload: undefined },
+    { method: "DELETE", url: `/api/v1/auth/sessions/${id}`, payload: undefined },
+    { method: "POST", url: "/api/v1/auth/sessions/revoke-others", payload: undefined },
+  ] as const;
+
+  function recorder() {
+    const seen: Array<{ url: string; method: string; headers: Record<string, string>; body: unknown }> = [];
+    const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+      seen.push({ url: String(input), method: String(init?.method), headers: init?.headers as Record<string, string>, body: init?.body });
+      return init?.method === "DELETE"
+        ? new Response(null, { status: 204 })
+        : new Response(JSON.stringify({ status: "ok" }), { status: 200, headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+    return { seen, fetchImpl };
+  }
+
+  it.each(requests)("forwards $method $url with method, body, cookie and user agent", async (request) => {
+    const { seen, fetchImpl } = recorder();
+    const { pool, calls } = fakePool();
+    const app = await buildApp({ config: loadConfig({ NODE_ENV: "test", AUTH_SERVICE_URL: "http://127.0.0.1:4100" }), pool, rateLimit: false, logger: false, fetchImpl });
+    open.push(app);
+    const response = await app.inject({
+      method: request.method,
+      url: request.url,
+      ...(request.payload ? { payload: request.payload } : {}),
+      headers: { cookie: "theme=dark; spark_session=abc", "user-agent": "TestAgent/1.0" },
+    });
+    expect(response.statusCode).toBe(request.method === "DELETE" ? 204 : 200);
+    expect(response.headers["cache-control"]).toBe("private, no-store");
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ url: `http://127.0.0.1:4100${request.url}`, method: request.method });
+    expect(seen[0]?.headers).toMatchObject({ cookie: "spark_session=abc", "user-agent": "TestAgent/1.0" });
+    expect(seen[0]?.body).toBe(request.payload ? JSON.stringify(request.payload) : undefined);
+    // The API never runs a credential function itself: it only relays.
+    expect(calls).toHaveLength(0);
+  });
+
+  it.each(requests.filter((request) => request.method !== "GET"))("refuses a cross-origin $method $url before forwarding", async (request) => {
+    const { seen, fetchImpl } = recorder();
+    const app = await buildApp({ config: loadConfig({ NODE_ENV: "test", AUTH_SERVICE_URL: "http://127.0.0.1:4100" }), pool: fakePool().pool, rateLimit: false, logger: false, fetchImpl });
+    open.push(app);
+    for (const headers of [{ origin: "https://evil.example" }, { "sec-fetch-site": "cross-site" }]) {
+      const response = await app.inject({ method: request.method, url: request.url, ...(request.payload ? { payload: request.payload } : {}), headers });
+      expect(response.statusCode).toBe(403);
+      expect(response.json()).toMatchObject({ code: "origin_not_allowed" });
+    }
+    expect(seen).toHaveLength(0);
+  });
+
+  it("relays account problem responses from the auth process", async () => {
+    const service = await startAuthService([["auth_verify_email", () => [{ outcome: "expired_token", user_id: principalRow.user_id }]]]);
+    const app = await api(service.url);
+    const response = await app.inject({ method: "POST", url: "/api/v1/auth/email-verification/confirm", payload: { token } });
+    expect(response.statusCode).toBe(410);
+    expect(response.json()).toMatchObject({ code: "token_expired", instance: "/api/v1/auth/email-verification/confirm" });
+  });
+
+  it("registers every account route in the API", async () => {
+    const app = await buildApp({ config: loadConfig({ NODE_ENV: "test" }), pool: fakePool().pool, rateLimit: false, logger: false });
+    open.push(app);
+    for (const route of ACCOUNT_ROUTES) expect(app.hasRoute({ method: route.method, url: route.url })).toBe(true);
   });
 });

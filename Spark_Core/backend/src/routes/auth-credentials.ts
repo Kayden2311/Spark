@@ -101,6 +101,8 @@ export function registerCredentialRoutes(app: FastifyInstance, options: Credenti
           avatarUrl: null,
           role: "member",
           platformRoles: [],
+          // A new account must confirm its address before the workspace opens.
+          emailVerified: false,
         },
         workspace: null,
         workspaces: [],
@@ -156,7 +158,8 @@ export function registerCredentialRoutes(app: FastifyInstance, options: Credenti
 
       // Creates the session and returns its principal atomically, so no session is left unclaimed.
       const session = newSessionToken();
-      const principal = await startSession(pool, account.user_id, session.tokenHash, session.expiresAt);
+      const userAgent = request.headers["user-agent"];
+      const principal = await startSession(pool, account.user_id, session.tokenHash, session.expiresAt, typeof userAgent === "string" ? userAgent : null);
       if (!principal) {
         return problem(request, reply, 401, "Unauthorized", "invalid_credentials", "Invalid email or password.");
       }
@@ -172,6 +175,7 @@ export function registerCredentialRoutes(app: FastifyInstance, options: Credenti
           avatarUrl: principal.avatarUrl,
           role: primaryRole,
           platformRoles: principal.platformRoles,
+          emailVerified: principal.emailVerified,
         },
         workspace: principal.workspaces[0] ?? null,
         workspaces: principal.workspaces,
