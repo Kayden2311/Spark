@@ -8003,13 +8003,40 @@ describe("OAuth identities", () => {
     expect((await signIn({ ...g, token: newTokenHash() })).outcome).toBe("signed_in");
   });
 
-  it("links an unverified-email account's identity from settings without verifying anything", async () => {
-    const victim = await register(false);
-    const g = profile({ email: victim.email, verified: true });
-    expect((await signIn(g)).outcome).toBe("link_from_settings");
-    expect(await link(victim.token, g)).toBe("linked");
+  it("refuses to link from an account whose primary email is unverified (no pre-account takeover)", async () => {
+    const attacker = await register(false);
+    const g = profile({ email: mailbox(), verified: true });
+    expect(await link(attacker.token, g)).toBe("email_unverified");
+    expect(await identityRows(g)).toEqual([]);
+    expect(await listIdentities(attacker.token)).toEqual([]);
+    // Once the owner verifies the address, linking works.
     await asOwner();
-    expect((await owner.query(`SELECT verified_at FROM ${emails} WHERE user_id=$1 AND is_primary`, [victim.id])).rows[0].verified_at).toBeNull();
+    await owner.query(`UPDATE ${emails} SET verified_at=now() WHERE user_id=$1 AND is_primary`, [attacker.id]);
+    expect(await link(attacker.token, g)).toBe("linked");
+  });
+
+  it("keeps the stored provider email when a later sign-in sends none", async () => {
+    const p = profile();
+    await createAccount(p);
+    expect((await signIn({ ...p, token: newTokenHash(), email: null, verified: false })).outcome).toBe("signed_in");
+    expect((await identityRows(p))[0]).toMatchObject({ provider_email: p.email, provider_email_verified: true });
+  });
+
+  it("does not deadlock when an identity is unlinked while it signs in", async () => {
+    const pool = new pg.Pool({ connectionString: localConnection("AUTH_DATABASE_URL"), max: 2, connectionTimeoutMillis: 5000 });
+    try {
+      for (let round = 0; round < 15; round++) {
+        const spark = await register(true);
+        const g = profile({ email: spark.email });
+        expect(await link(spark.token, g)).toBe("linked");
+        const [out, sign] = await Promise.all([
+          pool.query(`SELECT ${fn("auth_oauth_unlink")}($1,'google') AS outcome`, [spark.token]),
+          signIn({ ...g, token: newTokenHash() }, pool),
+        ]);
+        expect(out.rows[0].outcome).toBe("unlinked");
+        expect(["signed_in", "linked_and_signed_in"]).toContain(sign.outcome);
+      }
+    } finally { await pool.end(); }
   });
 
   it("unlinks while another sign-in method remains and refuses to remove the last one", async () => {

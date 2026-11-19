@@ -53,8 +53,8 @@ LANGUAGE sql IMMUTABLE SET search_path = '' AS $$
   SELECT CASE WHEN length(lower(btrim(p_email))) BETWEEN 1 AND 254 THEN lower(btrim(p_email)) END;
 $$;
 --> statement-breakpoint
--- Serializes everything that concerns one provider subject and one address. Identity lock first, then email lock;
--- every caller uses that order, and user row locks are taken only after both.
+-- Serializes everything that concerns one provider subject and one address. The lock order of every function here is:
+-- identity advisory lock, email advisory lock, auth_identities row lock, users row lock. No function takes them in another order.
 CREATE FUNCTION spark.oauth_lock(p_provider text, p_issuer text, p_subject text, p_clean_email text) RETURNS void
 LANGUAGE plpgsql SET search_path = '' AS $$
 BEGIN
@@ -103,7 +103,7 @@ BEGIN
       RETURN QUERY SELECT 'account_suspended'::text, NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::text[], NULL::jsonb, NULL::boolean;
       RETURN;
     END IF;
-    UPDATE spark.auth_identities i SET last_login_at = now(), provider_email = clean_email, provider_email_verified = coalesce(p_email_verified, false)
+    UPDATE spark.auth_identities i SET last_login_at = now(), provider_email = coalesce(clean_email, i.provider_email), provider_email_verified = CASE WHEN clean_email IS NULL THEN i.provider_email_verified ELSE coalesce(p_email_verified, false) END
       WHERE i.id = ident.id;
     RETURN QUERY SELECT 'signed_in'::text, p.* FROM spark.oauth_start_session(ident.user_id, ident.id, p_token_hash, p_expires_at, p_user_agent) p;
     RETURN;
@@ -181,6 +181,7 @@ BEGIN
   EXCEPTION WHEN unique_violation THEN
     -- A password sign-up or another provider call won the race for the address or the subject between the check and the insert.
     GET STACKED DIAGNOSTICS failed_constraint = CONSTRAINT_NAME;
+    IF failed_constraint NOT LIKE 'user_emails%' AND failed_constraint NOT LIKE 'auth_identities%' THEN RAISE; END IF;
     RETURN QUERY SELECT CASE WHEN failed_constraint LIKE 'user_emails%' THEN 'email_in_use' ELSE 'identity_in_use' END::text,
       NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::text[], NULL::jsonb, NULL::boolean;
     RETURN;
@@ -189,12 +190,14 @@ BEGIN
 END $$;
 --> statement-breakpoint
 -- Links a provider identity to the signed-in user (settings): linked | already_linked | identity_in_use (another
--- user owns it) | provider_already_linked (this user has a different identity of that provider) | no_session.
--- Linking never verifies an email and starts no session.
+-- user owns it) | provider_already_linked (this user has a different identity of that provider) | no_session |
+-- email_unverified (the caller's primary email is not verified, checked under the user lock). Linking is refused for
+-- unverified accounts so nobody can pre-link an identity to an address they have not proven. Linking never
+-- verifies an email and starts no session.
 CREATE FUNCTION spark.auth_oauth_link(p_session_hash bytea, p_provider text, p_issuer text, p_subject text, p_email text, p_email_verified boolean) RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 #variable_conflict use_column
-DECLARE actor uuid; clean_email text; owner_id uuid;
+DECLARE actor uuid; clean_email text; owner_id uuid; primary_verified boolean;
 BEGIN
   PERFORM spark.oauth_validate_identity(p_provider, p_issuer, p_subject);
   SELECT l.user_id INTO actor FROM spark.account_live_session(p_session_hash) l;
@@ -202,6 +205,8 @@ BEGIN
   clean_email := spark.oauth_clean_email(p_email);
   PERFORM spark.oauth_lock(p_provider, p_issuer, p_subject, NULL);
   PERFORM 1 FROM spark.users u WHERE u.id = actor FOR UPDATE;
+  SELECT (e.verified_at IS NOT NULL) INTO primary_verified FROM spark.user_emails e WHERE e.user_id = actor AND e.is_primary;
+  IF primary_verified IS DISTINCT FROM true THEN RETURN 'email_unverified'; END IF;
   SELECT i.user_id INTO owner_id FROM spark.auth_identities i
     WHERE i.provider = p_provider AND i.issuer = p_issuer AND i.provider_subject = p_subject;
   IF owner_id IS NOT NULL THEN RETURN CASE WHEN owner_id = actor THEN 'already_linked' ELSE 'identity_in_use' END; END IF;
@@ -212,8 +217,8 @@ BEGIN
 END $$;
 --> statement-breakpoint
 -- Unlinks the caller's identity of one provider: unlinked | not_linked | last_sign_in_method (no password and no
--- other identity would remain) | no_session. The user row lock serializes concurrent unlinks, so one method
--- always remains. Other sessions that identity started are revoked; the calling session stays signed in.
+-- other identity would remain) | no_session. The identity row is locked first (the order of sign-in), then the user
+-- row, and the last-method rule is checked under the user lock, so concurrent unlinks leave one method. Other sessions that identity started are revoked; the calling session stays signed in.
 CREATE FUNCTION spark.auth_oauth_unlink(p_session_hash bytea, p_provider text) RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 #variable_conflict use_column
@@ -222,9 +227,9 @@ BEGIN
   IF p_provider IS NULL OR p_provider NOT IN ('google','github','mock') THEN RAISE EXCEPTION 'Invalid OAuth provider' USING ERRCODE = '22023'; END IF;
   SELECT l.session_id, l.user_id INTO current_session, actor FROM spark.account_live_session(p_session_hash) l;
   IF actor IS NULL THEN RETURN 'no_session'; END IF;
-  PERFORM 1 FROM spark.users u WHERE u.id = actor FOR UPDATE;
   SELECT i.id INTO target FROM spark.auth_identities i WHERE i.user_id = actor AND i.provider = p_provider FOR UPDATE;
   IF target IS NULL THEN RETURN 'not_linked'; END IF;
+  PERFORM 1 FROM spark.users u WHERE u.id = actor FOR UPDATE;
   IF NOT EXISTS (SELECT 1 FROM spark.password_credentials c WHERE c.user_id = actor)
      AND NOT EXISTS (SELECT 1 FROM spark.auth_identities i WHERE i.user_id = actor AND i.id <> target) THEN
     RETURN 'last_sign_in_method';
