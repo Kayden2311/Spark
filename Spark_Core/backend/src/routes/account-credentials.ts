@@ -101,9 +101,13 @@ export function registerAccountRoutes(app: FastifyInstance, options: AccountRout
    */
   async function takeToken(request: FastifyRequest, reply: FastifyReply, key: string, limit: { max: number; windowSeconds: number }): Promise<boolean> {
     if (!redis) return true;
-    await redis.set(key, 0, "EX", limit.windowSeconds, "NX");
-    if ((await redis.incr(key)) <= limit.max) return true;
-    reply.header("Retry-After", String(Math.max(1, await redis.ttl(key))));
+    // One MULTI: INCR creates the key on the first hit and EXPIRE ... NX sets the window only while the key has
+    // no TTL, so the bucket cannot outlive its window (a separate SET then INCR could leave an immortal key).
+    const replies = await redis.multi().incr(key).expire(key, limit.windowSeconds, "NX").ttl(key).exec();
+    const failed = replies?.find(([error]) => error)?.[0];
+    if (!replies || failed) throw failed ?? new Error("Redis transaction aborted");
+    if (Number(replies[0]?.[1]) <= limit.max) return true;
+    reply.header("Retry-After", String(Math.max(1, Number(replies[2]?.[1]) || 1)));
     void problem(request, reply, 429, "Too Many Requests", "rate_limit_exceeded", "Too many attempts. Try again later.");
     return false;
   }

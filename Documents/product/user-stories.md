@@ -106,6 +106,7 @@ Each story uses: **As a** actor, **I want** goal, **so that** benefit. Acceptanc
 - **Acceptance criteria**:
   - Given I have just signed up, then the worker emails a confirmation link (`/verify-email#token=...`, valid 24 hours, single use) and every workspace, admin and member page sends me to `/verify-email` ("Check your inbox") until I confirm; the API answers `403 email_unverified` before any other check, and the pages treat that answer like the flag from `GET /api/v1/me` (`user.emailVerified`).
   - Given I open the link, then the token is removed from the address bar, my address is verified and I can continue to my workspaces; an expired or used link shows the copy of US-A5 with a way to request a new one.
+  - Given I am unverified and browse communities, then I am treated as an anonymous visitor: public communities are readable, a private community I belong to answers not-found (404) until I confirm, and any write redirects me to `/verify-email`.
   - Given I did not receive the email, when I choose "Resend email", then a new link is sent and older ones stop working; after 3 requests an hour I see how long to wait (`429`).
   - Given I typed the wrong address, then "Wrong email? Sign out" signs me out.
   - Given I accept an emailed workspace invitation whose address equals my primary email, then my address is marked verified by the invitation token and I reach the workspace without visiting `/verify-email`; a different address is refused with the existing "sent to ..." message.

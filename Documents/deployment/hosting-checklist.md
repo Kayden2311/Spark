@@ -31,6 +31,10 @@ The backend runs as three processes from one build (see [database schema: runtim
 - [ ] **Run a single worker instance**, or accept occasional duplicate emails. Claims use `SKIP LOCKED` and leases, so several workers never lose events, but delivery is at least once: an event whose lease expires mid-send can be sent again, and each send issues a new invitation link that replaces the previous one.
 - [ ] **Do not deploy Mailpit.** It is the local development SMTP catcher only and keeps no messages across restarts.
 
+## Rollout order
+
+- [ ] **Run the database migrations first, then restart the API, auth and worker processes together.** Migrations `0039` and `0040` change the signatures of `auth_session_principal` and `auth_start_session` and add the account-security functions. The new API and auth processes check for these at startup (the role probe needs all 13 credential functions) and refuse to start on an unmigrated database. The worker's probe also needs the account-email functions. Processes that are still running on the old build keep working for a while, but any old process that restarts after the migration fails its probe, so restart all three on the new build in one step.
+
 ## Verify after deploying
 
 - [ ] `GET /health` returns 200 on the API, and on the auth process from inside the private network only.

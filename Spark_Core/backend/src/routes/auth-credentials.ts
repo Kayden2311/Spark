@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { Pool } from "pg";
 
 import { hashPassword, verifyPassword } from "../infrastructure/database/password.js";
-import { SESSION_TTL_SECONDS, newSessionToken, readSessionTokenHash, startSession } from "../infrastructure/database/session.js";
+import { SESSION_TTL_SECONDS, hashSessionToken, newSessionToken, readSessionTokenHash, startSession } from "../infrastructure/database/session.js";
 import { problem, setSessionCookie } from "./responses.js";
 
 // Credential operations run only in the auth process, the sole holder of the spark_auth connection.
@@ -50,14 +50,17 @@ export function registerCredentialRoutes(app: FastifyInstance, options: Credenti
             displayName: { type: "string", minLength: 1, maxLength: 100 },
             email: { type: "string", format: "email" },
             password: { type: "string", minLength: 12 },
+            // Raw workspace invitation token (from the accept page), used only as proof of inbox access.
+            invitationToken: { type: "string", pattern: "^[0-9a-f]{64}$" },
           },
+          propertyNames: { enum: ["displayName", "email", "password", "invitationToken"] },
           additionalProperties: false,
         },
       },
     },
     async (
       request: FastifyRequest<{
-        Body: { displayName: string; email: string; password: string };
+        Body: { displayName: string; email: string; password: string; invitationToken?: string };
       }>,
       reply: FastifyReply,
     ) => {
@@ -73,18 +76,44 @@ export function registerCredentialRoutes(app: FastifyInstance, options: Credenti
       const session = newSessionToken();
 
       // User, email, credential and session commit atomically; workspaces are created later, on purpose.
+      // With an invitation token, the invitation proof runs in the same transaction: the queued verification
+      // email only becomes visible with the address already verified, so the worker skips it.
       let created: { user_id: string } | undefined;
+      let emailVerified = false;
+      const client = await pool.connect();
       try {
-        const result = await pool.query<{ user_id: string }>(
-          "SELECT user_id FROM spark.auth_register_password($1,$2,$3,$4,$5)",
-          [displayName, email, hashedPassword, session.tokenHash, session.expiresAt],
-        );
-        created = result.rows[0];
+        await client.query("BEGIN");
+        try {
+          created = (await client.query<{ user_id: string }>(
+            "SELECT user_id FROM spark.auth_register_password($1,$2,$3,$4,$5)",
+            [displayName, email, hashedPassword, session.tokenHash, session.expiresAt],
+          )).rows[0];
+          if (created && request.body.invitationToken) {
+            // A savepoint keeps any proof failure from aborting the sign-up; only verified/already_verified count.
+            await client.query("SAVEPOINT invitation_proof");
+            try {
+              const proof = (await client.query<{ result: string }>(
+                "SELECT spark.auth_verify_email_by_invitation($1,$2) AS result",
+                [session.tokenHash, hashSessionToken(request.body.invitationToken)],
+              )).rows[0]?.result;
+              emailVerified = proof === "verified" || proof === "already_verified";
+              await client.query("RELEASE SAVEPOINT invitation_proof");
+            } catch {
+              await client.query("ROLLBACK TO SAVEPOINT invitation_proof");
+            }
+          }
+          await client.query("COMMIT");
+        } catch (error) {
+          await client.query("ROLLBACK").catch(() => undefined);
+          throw error;
+        }
       } catch (error) {
         if (isDuplicateEmail(error)) {
           return problem(request, reply, 409, "Conflict", "email_already_exists", "An account with this email address already exists.");
         }
         throw error;
+      } finally {
+        client.release();
       }
 
       if (!created) {
@@ -101,8 +130,8 @@ export function registerCredentialRoutes(app: FastifyInstance, options: Credenti
           avatarUrl: null,
           role: "member",
           platformRoles: [],
-          // A new account must confirm its address before the workspace opens.
-          emailVerified: false,
+          // A new account must confirm its address before the workspace opens, unless an invitation proved it.
+          emailVerified,
         },
         workspace: null,
         workspaces: [],

@@ -37,6 +37,29 @@ const session = (overrides: Record<string, unknown> = {}) => ({
 });
 const other = (id = "22222222-2222-4222-8222-222222222222") => session({ id, current: false, user_agent: null, auth_method: "oauth" });
 
+/**
+ * Minimal MULTI fake: INCR then EXPIRE ... NX then TTL, applied atomically in exec(). `expiries` records each
+ * EXPIRE (key, seconds, mode) so tests can assert the window is only set on the first hit.
+ */
+function multiRedis(store: Map<string, number>, keys: string[], ttlSeconds: number, expiries: Array<{ key: string; seconds: number; mode: unknown; applied: boolean }> = []) {
+  const ttls = new Map<string, number>();
+  return {
+    multi() {
+      const ops: Array<() => unknown> = [];
+      const chain = {
+        incr(key: string) { ops.push(() => { keys.push(key); const next = (store.get(key) ?? 0) + 1; store.set(key, next); return next; }); return chain; },
+        expire(key: string, seconds: number, mode: unknown) {
+          ops.push(() => { const applied = mode !== "NX" || !ttls.has(key); if (applied) ttls.set(key, seconds); expiries.push({ key, seconds, mode, applied }); return applied ? 1 : 0; });
+          return chain;
+        },
+        ttl(key: string) { ops.push(() => ttls.get(key) === undefined ? -1 : ttlSeconds); return chain; },
+        async exec() { return ops.map((op) => [null, op()]); },
+      };
+      return chain;
+    },
+  } as unknown as Redis;
+}
+
 describe("POST /api/v1/auth/email-verification", () => {
   const url = "/api/v1/auth/email-verification";
 
@@ -163,11 +186,7 @@ describe("POST /api/v1/auth/password/forgot", () => {
   it("limits per email with a hashed Redis key and never stores the raw address", async () => {
     const store = new Map<string, number>();
     const keys: string[] = [];
-    const redis = {
-      set: async (key: string) => { keys.push(key); if (!store.has(key)) store.set(key, 0); return "OK"; },
-      incr: async (key: string) => { const next = (store.get(key) ?? 0) + 1; store.set(key, next); return next; },
-      ttl: async () => 1800,
-    } as unknown as Redis;
+    const redis = multiRedis(store, keys, 1800);
     const { app, called } = await harness([], redis);
     const statuses: number[] = [];
     for (let i = 0; i < 4; i += 1) {
@@ -422,11 +441,7 @@ describe("per-user rate limits", () => {
   function fakeRedis() {
     const store = new Map<string, number>();
     const keys: string[] = [];
-    const redis = {
-      set: async (key: string) => { keys.push(key); if (!store.has(key)) store.set(key, 0); return "OK"; },
-      incr: async (key: string) => { const next = (store.get(key) ?? 0) + 1; store.set(key, next); return next; },
-      ttl: async () => 900,
-    } as unknown as Redis;
+    const redis = multiRedis(store, keys, 900);
     return { redis, keys };
   }
   // Two sessions (cookies a and b) belong to the same user; cookie c belongs to someone else.
@@ -465,12 +480,23 @@ describe("per-user rate limits", () => {
     expect(called("auth_change_password")).toHaveLength(5);
   });
 
+  it("sets the window only on the bucket's first hit, with INCR and EXPIRE NX in one transaction", async () => {
+    const store = new Map<string, number>();
+    const expiries: Array<{ key: string; seconds: number; mode: unknown; applied: boolean }> = [];
+    const redis = multiRedis(store, [], 900, expiries);
+    const { app } = await harness([principals, ["auth_request_email_verification", () => [{ result: "queued" }]]], redis);
+    for (let i = 0; i < 3; i += 1) await app.inject({ method: "POST", url: "/api/v1/auth/email-verification", headers: { cookie: cookieA } });
+    expect(expiries).toHaveLength(3);
+    expect(expiries.every((entry) => entry.mode === "NX" && entry.seconds === 3600)).toBe(true);
+    expect(expiries.map((entry) => entry.applied)).toEqual([true, false, false]);
+  });
+
   it("answers 401 for a dead session instead of spending a bucket, and fails closed when Redis is down", async () => {
     const { redis, keys } = fakeRedis();
     const dead = await harness([["auth_session_principal", () => []]], redis);
     expect((await dead.app.inject({ method: "POST", url: "/api/v1/auth/email-verification", headers: { cookie: cookieA } })).statusCode).toBe(401);
     expect(keys).toHaveLength(0);
-    const broken = { set: async () => { throw new Error("redis down"); } } as unknown as Redis;
+    const broken = { multi: () => { throw new Error("redis down"); } } as unknown as Redis;
     const closed = await harness([principals, ["auth_request_email_verification", () => [{ result: "queued" }]]], broken);
     expect((await closed.app.inject({ method: "POST", url: "/api/v1/auth/email-verification", headers: { cookie: cookieA } })).statusCode).toBe(500);
     expect(closed.called("auth_request_email_verification")).toHaveLength(0);
