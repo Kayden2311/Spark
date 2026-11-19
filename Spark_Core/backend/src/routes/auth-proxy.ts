@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { SESSION_COOKIE, parseCookies } from "../infrastructure/database/session.js";
 import { ACCOUNT_ROUTES } from "./account-routes.js";
 import { CREDENTIAL_RATE_LIMITS, SIGN_IN_PATH, SIGN_UP_PATH } from "./auth-credentials.js";
+import { OAUTH_ROUTES, OAUTH_SIGNUP_COOKIE, OAUTH_STATE_COOKIE } from "./oauth-routes-table.js";
 import { problem } from "./responses.js";
 
 export interface AuthProxyOptions {
@@ -14,7 +15,7 @@ export interface AuthProxyOptions {
 
 /**
  * Forwards the public credential and account-security routes (sign-up, sign-in, email verification,
- * password reset and change, session management) to the auth process. The API never holds the
+ * password reset and change, session management, OAuth sign-in and linked identities) to the auth process. The API never holds the
  * login database credentials; it relays the request and the auth process's response verbatim.
  */
 export function registerAuthProxyRoutes(app: FastifyInstance, options: AuthProxyOptions): void {
@@ -23,13 +24,23 @@ export function registerAuthProxyRoutes(app: FastifyInstance, options: AuthProxy
   // reported to the client as unavailable.
   const timeoutMs = options.timeoutMs ?? 15_000;
 
-  const routes: Array<{ method: "GET" | "POST" | "DELETE"; url: string; config: object }> = [
+  interface ProxyRoute { method: "GET" | "POST" | "DELETE"; url: string; config: object; oauthCookies?: boolean | undefined; form?: boolean | undefined; mock?: boolean | undefined }
+  const routes: ProxyRoute[] = [
     ...([SIGN_UP_PATH, SIGN_IN_PATH] as const).map((url) => ({ method: "POST" as const, url, config: { rateLimit: { max: CREDENTIAL_RATE_LIMITS[url], timeWindow: 60 * 1000 } } })),
     ...ACCOUNT_ROUTES.map((route) => ({ method: route.method, url: route.url, config: route.rateLimit ? { rateLimit: route.rateLimit } : {} })),
+    // The mock provider's form exists only outside production.
+    ...OAUTH_ROUTES.filter((route) => !route.mockOnly || process.env.NODE_ENV !== "production").map((route) => ({
+      method: route.method,
+      url: route.url,
+      config: route.rateLimit ? { rateLimit: route.rateLimit } : {},
+      oauthCookies: route.oauthCookies,
+      form: route.form,
+      mock: route.mockOnly,
+    })),
   ];
 
-  for (const route of routes) {
-    app.route({
+  const addRoute = (instance: FastifyInstance, route: ProxyRoute) => {
+    instance.route({
       method: route.method,
       url: route.url,
       config: route.config,
@@ -41,10 +52,19 @@ export function registerAuthProxyRoutes(app: FastifyInstance, options: AuthProxy
         const userAgent = request.headers["user-agent"];
         if (typeof userAgent === "string") headers["user-agent"] = userAgent;
         const sessionToken = parseCookies(request.headers.cookie)[SESSION_COOKIE];
-        if (sessionToken) headers.cookie = `${SESSION_COOKIE}=${encodeURIComponent(sessionToken)}`;
+        const cookies = sessionToken ? [`${SESSION_COOKIE}=${encodeURIComponent(sessionToken)}`] : [];
+        if (route.oauthCookies) {
+          // Only the two OAuth flow cookies; they are opaque hex tokens, so no re-encoding is needed.
+          const all = parseCookies(request.headers.cookie);
+          for (const name of [OAUTH_STATE_COOKIE, OAUTH_SIGNUP_COOKIE]) {
+            if (all[name]) cookies.push(`${name}=${encodeURIComponent(all[name])}`);
+          }
+        }
+        if (cookies.length > 0) headers.cookie = cookies.join("; ");
         // Forward the parsed body as-is (including null) so validation errors match the old single process.
-        const body = request.body === undefined ? undefined : JSON.stringify(request.body);
-        if (body !== undefined) headers["content-type"] = "application/json";
+        // The mock form is the one urlencoded body; it is passed through unparsed.
+        const body = request.body === undefined ? undefined : route.form ? String(request.body) : JSON.stringify(request.body);
+        if (body !== undefined) headers["content-type"] = route.form ? "application/x-www-form-urlencoded" : "application/json";
 
         let upstream: Response;
         let payload: string;
@@ -67,9 +87,27 @@ export function registerAuthProxyRoutes(app: FastifyInstance, options: AuthProxy
         if (setCookie.length > 0) reply.header("Set-Cookie", setCookie);
         const retryAfter = upstream.headers.get("retry-after");
         if (retryAfter) reply.header("Retry-After", retryAfter);
+        // OAuth start and callback answer with redirects the browser must follow; the target was built by the auth process.
+        const location = upstream.headers.get("location");
+        if (location && upstream.status >= 300 && upstream.status < 400) reply.header("Location", location);
+        // Only the mock form relays its CSP (its redirect chain ends on the web app); elsewhere the API's own applies.
+        const csp = upstream.headers.get("content-security-policy");
+        if (route.mock && csp) reply.header("Content-Security-Policy", csp);
         reply.type(upstream.headers.get("content-type") ?? "application/json");
         return reply.code(upstream.status).send(payload);
       },
+    });
+  };
+
+  for (const route of routes) {
+    if (!route.form) {
+      addRoute(app, route);
+      continue;
+    }
+    // A scope of its own, so the urlencoded parser exists only for the mock form.
+    void app.register(async (scope) => {
+      scope.addContentTypeParser("application/x-www-form-urlencoded", { parseAs: "string" }, (_request, body, done) => done(null, body));
+      addRoute(scope, route);
     });
   }
 }

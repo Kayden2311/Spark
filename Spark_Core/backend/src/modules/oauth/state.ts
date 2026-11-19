@@ -41,7 +41,8 @@ function isStateData(value: unknown): value is OAuthStateData {
     typeof data.codeVerifier === "string" &&
     (data.intent === "signin" || data.intent === "link") &&
     typeof data.returnTo === "string" &&
-    (data.linkSessionHash === undefined || typeof data.linkSessionHash === "string")
+    (data.linkSessionHash === undefined || typeof data.linkSessionHash === "string") &&
+    (data.intent !== "link" || (typeof data.linkSessionHash === "string" && data.linkSessionHash !== ""))
   );
 }
 
@@ -49,7 +50,7 @@ function isProfile(value: unknown): value is NormalizedProfile {
   if (typeof value !== "object" || value === null) return false;
   const data = value as Record<string, unknown>;
   return (
-    typeof data.provider === "string" &&
+    (data.provider === "google" || data.provider === "github" || data.provider === "mock") &&
     typeof data.issuer === "string" &&
     typeof data.subject === "string" &&
     (data.email === null || typeof data.email === "string") &&
@@ -66,15 +67,24 @@ export async function createOAuthState(
 ): Promise<{ state: string; cookieValue: string }> {
   const state = randomBytes(32).toString("hex");
   const cookieValue = sha256Hex(state);
-  await redis.set(stateKey(cookieValue), JSON.stringify(data), "EX", TTL_SECONDS);
+  await redis.set(stateKey(cookieValue), JSON.stringify({ ...data, returnTo: safeReturnTo(data.returnTo) }), "EX", TTL_SECONDS);
   return { state, cookieValue };
 }
 
-/** Atomically takes the state (single use) and checks the browser cookie in constant time. */
+/** Burns a state without checking anything (for flows that fail before the cookie matters). */
+export async function discardOAuthState(redis: OAuthRedis, state: string): Promise<void> {
+  if (HEX64.test(state)) await redis.getdel(stateKey(sha256Hex(state)));
+}
+
+/**
+ * Atomically takes the state (single use) and checks the browser cookie in constant time. The provider in the
+ * callback path must equal the one the flow started with; any mismatch yields null (the state is burned anyway).
+ */
 export async function consumeOAuthState(
   redis: OAuthRedis,
   state: string,
   cookieValue: string,
+  expectedProvider: OAuthProviderId,
 ): Promise<OAuthStateData | null> {
   if (!HEX64.test(state)) return null;
   const hash = sha256Hex(state);
@@ -82,7 +92,7 @@ export async function consumeOAuthState(
   const data = parseJson(await redis.getdel(stateKey(hash)));
   if (!isStateData(data)) return null;
   if (!HEX64.test(cookieValue) || !timingSafeEqual(Buffer.from(hash), Buffer.from(cookieValue))) return null;
-  return data;
+  return data.provider === expectedProvider ? data : null;
 }
 
 /** Keeps a verified-provider profile while the person confirms signup (ten minutes). Returns the cookie token. */

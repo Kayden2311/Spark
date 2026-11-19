@@ -183,6 +183,9 @@ describe("Spark API", () => {
     });
     expect(loadAuthConfig({ NODE_ENV: "test", OAUTH_MOCK: "1" }).oauthMock).toBe(true);
     expect(loadAuthConfig({ NODE_ENV: "test", OAUTH_MOCK: "0" }).oauthMock).toBe(false);
+    // Whitespace-only provider values count as unset; real values are trimmed.
+    expect(loadAuthConfig({ NODE_ENV: "test", GOOGLE_CLIENT_ID: "  ", GOOGLE_CLIENT_SECRET: "   " })).toMatchObject({ googleClientId: undefined, googleClientSecret: undefined });
+    expect(loadAuthConfig({ NODE_ENV: "test", GITHUB_CLIENT_ID: " hid ", GITHUB_CLIENT_SECRET: " hsecret " })).toMatchObject({ githubClientId: "hid", githubClientSecret: "hsecret" });
   });
 
   it("gives the worker only its own credentials", () => {

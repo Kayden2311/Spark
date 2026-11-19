@@ -2,10 +2,11 @@ import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
 import rateLimit from "@fastify/rate-limit";
 import swagger from "@fastify/swagger";
-import Fastify, { type FastifyInstance } from "fastify";
+import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import type { Redis } from "ioredis";
 import type { Pool } from "pg";
 import { randomUUID } from "node:crypto";
+import type { Writable } from "node:stream";
 
 import type { AppConfig, AuthConfig } from "./config.js";
 import { registerCommunityRoutes } from "./routes/communities/index.js";
@@ -16,6 +17,12 @@ import { registerAccountRoutes } from "./routes/account-credentials.js";
 import { registerCredentialRoutes } from "./routes/auth-credentials.js";
 import { registerAuthProxyRoutes } from "./routes/auth-proxy.js";
 import { registerAuthRoutes } from "./routes/auth.js";
+import { buildOAuthProviders, type OAuthProvider, type OAuthProviderId } from "./modules/oauth/providers.js";
+import { MockOAuthProvider } from "./modules/oauth/mock.js";
+import { registerIdentityRoutes } from "./routes/oauth-identities.js";
+import { registerMockOAuthRoutes } from "./routes/oauth-mock.js";
+import { redactOAuthUrl } from "./routes/oauth-routes-table.js";
+import { registerOAuthRoutes } from "./routes/oauth.js";
 import { registerHealthRoute } from "./routes/health.js";
 import { RequestMetrics } from "./infrastructure/metrics.js";
 
@@ -39,6 +46,10 @@ export interface BuildAuthAppOptions {
   readonly redis?: Redis;
   readonly rateLimit?: boolean;
   readonly logger?: boolean;
+  /** Destination of the request log (tests); defaults to stdout. */
+  readonly logStream?: Writable;
+  /** Replaces the providers built from configuration (tests). */
+  readonly oauthProviders?: ReadonlyMap<OAuthProviderId, OAuthProvider>;
 }
 
 interface BaseAppOptions {
@@ -55,6 +66,7 @@ interface BaseAppOptions {
   readonly redis?: Redis | undefined;
   readonly rateLimit?: boolean | undefined;
   readonly logger?: boolean | undefined;
+  readonly logStream?: Writable | undefined;
 }
 
 function statusCode(error: unknown): number {
@@ -104,6 +116,17 @@ async function createBaseApp(options: BaseAppOptions): Promise<FastifyInstance> 
         ? false
         : {
             level: options.logLevel,
+            ...(options.logStream ? { stream: options.logStream } : {}),
+            serializers: {
+              // The default serializer prints the full URL; OAuth callbacks carry the provider's code and the state.
+              req: (request: FastifyRequest) => ({
+                method: request.method,
+                url: redactOAuthUrl(request.url),
+                host: request.host,
+                remoteAddress: request.ip,
+                remotePort: request.socket?.remotePort ?? 0,
+              }),
+            },
             redact: [
               "req.headers.authorization",
               "req.headers.cookie",
@@ -238,10 +261,19 @@ export async function buildAuthApp(options: BuildAuthAppOptions): Promise<Fastif
     redis: options.redis,
     rateLimit: options.rateLimit,
     logger: options.logger,
+    logStream: options.logStream,
   });
   if (options.pool) {
     registerCredentialRoutes(app, { pool: options.pool });
     registerAccountRoutes(app, { pool: options.pool, redis: options.redis });
+    registerIdentityRoutes(app, { pool: options.pool });
+    // The OAuth flow keeps its state in Redis; without it (tests that skip Redis) the routes are not registered.
+    if (options.redis) {
+      const providers = options.oauthProviders ?? buildOAuthProviders(config);
+      registerOAuthRoutes(app, { pool: options.pool, redis: options.redis, config, providers });
+      const mock = providers.get("mock");
+      if (config.oauthMock && mock instanceof MockOAuthProvider) registerMockOAuthRoutes(app, { config, provider: mock });
+    }
   }
   return app;
 }

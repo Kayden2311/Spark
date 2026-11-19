@@ -243,7 +243,20 @@ describe("GitHub provider", () => {
       new Promise((_resolve, reject) => {
         init.signal?.addEventListener("abort", () => reject(init.signal?.reason));
       });
-    await failure(github(hang, 20).provider.fetchProfile(fetchArgs));
+    const error = await failure(github(hang, 20).provider.fetchProfile(fetchArgs));
+    expect(error.message).toMatch(/timed out/u);
+  });
+
+  it("never follows redirects and cancels the body of a non-2xx response", async () => {
+    const cancel = vi.fn(async () => undefined);
+    const stub = github(() => {
+      const response = new Response("denied", { status: 500 });
+      Object.defineProperty(response, "body", { value: { cancel } });
+      return response;
+    });
+    await failure(stub.provider.fetchProfile(fetchArgs));
+    expect(stub.calls[0]?.init.redirect).toBe("error");
+    expect(cancel).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -330,5 +343,16 @@ describe("provider registry", () => {
     expect(ids({ oauthMock: true, googleClientId: "g", googleClientSecret: "s", githubClientId: "h", githubClientSecret: "t" })).toEqual(["github", "google", "mock"]);
     const provider: OAuthProvider | undefined = buildOAuthProviders({ ...base, githubClientId: "h", githubClientSecret: "t" }).get("github");
     expect(provider?.name).toBe("GitHub");
+  });
+
+  it("refuses the mock provider when NODE_ENV is production, even if the flag is set", () => {
+    const previous = process.env.NODE_ENV;
+    process.env.NODE_ENV = "production";
+    try {
+      expect([...buildOAuthProviders({ ...base, oauthMock: true }).keys()]).toEqual([]);
+    } finally {
+      if (previous === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = previous;
+    }
   });
 });

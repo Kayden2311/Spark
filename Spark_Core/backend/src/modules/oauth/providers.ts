@@ -29,6 +29,7 @@ export function buildOAuthProviders(
   if (config.githubClientId && config.githubClientSecret) {
     providers.set("github", createGithubProvider({ clientId: config.githubClientId, clientSecret: config.githubClientSecret }, options));
   }
-  if (config.oauthMock) providers.set("mock", new MockOAuthProvider(config));
+  // Second guard: config already refuses OAUTH_MOCK in production; this keeps the mock out even if it is bypassed.
+  if (config.oauthMock && process.env.NODE_ENV !== "production") providers.set("mock", new MockOAuthProvider(config));
   return providers;
 }

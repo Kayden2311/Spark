@@ -7,6 +7,7 @@ import {
   consumePendingSignup,
   createOAuthState,
   createPendingSignup,
+  discardOAuthState,
   readPendingSignup,
   safeReturnTo,
   type OAuthStateData,
@@ -93,37 +94,37 @@ describe("OAuth state store", () => {
   it("is single use", async () => {
     const fake = fakeRedis();
     const { state, cookieValue } = await createOAuthState(fake.redis, { ...stateData, intent: "link", linkSessionHash: "abc" });
-    expect(await consumeOAuthState(fake.redis, state, cookieValue)).toEqual({ ...stateData, intent: "link", linkSessionHash: "abc" });
-    expect(await consumeOAuthState(fake.redis, state, cookieValue)).toBeNull();
+    expect(await consumeOAuthState(fake.redis, state, cookieValue, "google")).toEqual({ ...stateData, intent: "link", linkSessionHash: "abc" });
+    expect(await consumeOAuthState(fake.redis, state, cookieValue, "google")).toBeNull();
   });
 
   it("rejects a mismatched cookie and still burns the state", async () => {
     const fake = fakeRedis();
     const { state, cookieValue } = await createOAuthState(fake.redis, stateData);
     const other = createHash("sha256").update("other").digest("hex");
-    expect(await consumeOAuthState(fake.redis, state, other)).toBeNull();
-    expect(await consumeOAuthState(fake.redis, state, cookieValue)).toBeNull();
+    expect(await consumeOAuthState(fake.redis, state, other, "google")).toBeNull();
+    expect(await consumeOAuthState(fake.redis, state, cookieValue, "google")).toBeNull();
     expect(fake.data.size).toBe(0);
   });
 
   it("rejects a missing or malformed cookie", async () => {
     const fake = fakeRedis();
     const { state } = await createOAuthState(fake.redis, stateData);
-    expect(await consumeOAuthState(fake.redis, state, "")).toBeNull();
-    expect(await consumeOAuthState(fake.redis, state, "short")).toBeNull();
+    expect(await consumeOAuthState(fake.redis, state, "", "google")).toBeNull();
+    expect(await consumeOAuthState(fake.redis, state, "short", "google")).toBeNull();
   });
 
   it("expires after ten minutes", async () => {
     const fake = fakeRedis();
     const { state, cookieValue } = await createOAuthState(fake.redis, stateData);
     fake.advance(600_001);
-    expect(await consumeOAuthState(fake.redis, state, cookieValue)).toBeNull();
+    expect(await consumeOAuthState(fake.redis, state, cookieValue, "google")).toBeNull();
   });
 
   it("rejects malformed state without touching Redis", async () => {
     const fake = fakeRedis();
     for (const bad of ["", "abc", "A".repeat(64), "g".repeat(64), "a".repeat(63), "a".repeat(65), "../x"]) {
-      expect(await consumeOAuthState(fake.redis, bad, "a".repeat(64))).toBeNull();
+      expect(await consumeOAuthState(fake.redis, bad, "a".repeat(64), "google")).toBeNull();
     }
     expect(fake.calls.getdel).toBe(0);
     expect(fake.calls.get).toBe(0);
@@ -133,7 +134,49 @@ describe("OAuth state store", () => {
     const fake = fakeRedis();
     const { state, cookieValue } = await createOAuthState(fake.redis, stateData);
     for (const key of fake.data.keys()) fake.data.set(key, { value: "not json", expiresAt: Infinity });
-    expect(await consumeOAuthState(fake.redis, state, cookieValue)).toBeNull();
+    expect(await consumeOAuthState(fake.redis, state, cookieValue, "google")).toBeNull();
+  });
+});
+
+describe("OAuth state store hardening", () => {
+  it("returns null and burns the state when the callback provider differs from the stored one", async () => {
+    const fake = fakeRedis();
+    const { state, cookieValue } = await createOAuthState(fake.redis, stateData);
+    expect(await consumeOAuthState(fake.redis, state, cookieValue, "github")).toBeNull();
+    expect(await consumeOAuthState(fake.redis, state, cookieValue, "google")).toBeNull();
+    expect(fake.data.size).toBe(0);
+  });
+
+  it("requires linkSessionHash for the link intent", async () => {
+    const fake = fakeRedis();
+    const { state, cookieValue } = await createOAuthState(fake.redis, { ...stateData, intent: "link" });
+    expect(await consumeOAuthState(fake.redis, state, cookieValue, "google")).toBeNull();
+    const ok = await createOAuthState(fake.redis, { ...stateData, intent: "link", linkSessionHash: "ab" });
+    expect(await consumeOAuthState(fake.redis, ok.state, ok.cookieValue, "google")).not.toBeNull();
+  });
+
+  it("applies safeReturnTo when creating the state", async () => {
+    const fake = fakeRedis();
+    const { state, cookieValue } = await createOAuthState(fake.redis, { ...stateData, returnTo: "https://evil.example/x" });
+    expect((await consumeOAuthState(fake.redis, state, cookieValue, "google"))?.returnTo).toBe("/workspace");
+  });
+
+  it("discards a state without needing the cookie", async () => {
+    const fake = fakeRedis();
+    const { state, cookieValue } = await createOAuthState(fake.redis, stateData);
+    await discardOAuthState(fake.redis, state);
+    expect(await consumeOAuthState(fake.redis, state, cookieValue, "google")).toBeNull();
+    expect(fake.data.size).toBe(0);
+  });
+
+  it("rejects a stored pending profile whose provider is not a known provider", async () => {
+    const fake = fakeRedis();
+    const token = await createPendingSignup(fake.redis, { provider: "github", issuer: "i", subject: "s", email: null, emailVerified: false, displayName: "x", avatarUrl: null });
+    for (const key of fake.data.keys()) {
+      const value = JSON.parse(fake.data.get(key)?.value ?? "{}") as Record<string, unknown>;
+      fake.data.set(key, { value: JSON.stringify({ ...value, provider: "twitter" }), expiresAt: Infinity });
+    }
+    expect(await readPendingSignup(fake.redis, token)).toBeNull();
   });
 });
 

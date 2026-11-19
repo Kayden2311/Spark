@@ -60,8 +60,12 @@ export async function providerJson(
   let response: Response;
   let text: string;
   try {
-    response = await fetchImpl(url, { ...init, signal });
-    if (!response.ok) throw new OAuthProviderError(`${label} responded with HTTP ${response.status}`);
+    // Never follow redirects: the access token header must not travel to a host the provider did not name.
+    response = await fetchImpl(url, { ...init, redirect: "error", signal });
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new OAuthProviderError(`${label} responded with HTTP ${response.status}`);
+    }
     text = await response.text();
   } catch (error) {
     if (error instanceof OAuthProviderError) throw error;

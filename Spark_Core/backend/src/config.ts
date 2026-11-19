@@ -245,8 +245,8 @@ export function loadAuthConfig(env: NodeJS.ProcessEnv = process.env): AuthConfig
 
 /** Reads <PREFIX>_CLIENT_ID and _CLIENT_SECRET; setting one without the other is a configuration mistake. */
 function oauthClient(env: NodeJS.ProcessEnv, prefix: "GOOGLE" | "GITHUB"): { id: string | undefined; secret: string | undefined } {
-  const id = env[`${prefix}_CLIENT_ID`] || undefined;
-  const secret = env[`${prefix}_CLIENT_SECRET`] || undefined;
+  const id = env[`${prefix}_CLIENT_ID`]?.trim() || undefined;
+  const secret = env[`${prefix}_CLIENT_SECRET`]?.trim() || undefined;
   if ((id === undefined) !== (secret === undefined)) {
     throw new Error(`${prefix}_CLIENT_ID and ${prefix}_CLIENT_SECRET must be set together`);
   }

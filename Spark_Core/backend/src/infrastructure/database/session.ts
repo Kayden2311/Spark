@@ -52,7 +52,7 @@ export function readSessionTokenHash(cookieHeader: string | undefined): Buffer |
   return token ? hashSessionToken(token) : null;
 }
 
-interface PrincipalRow {
+export interface PrincipalRow {
   user_id: string;
   display_name: string;
   avatar_url: string | null;
@@ -79,7 +79,7 @@ export async function startSession(db: Pool, userId: string, tokenHash: Buffer, 
   return toPrincipal(result.rows[0]);
 }
 
-function toPrincipal(row: PrincipalRow | undefined): SessionPrincipal | null {
+export function toPrincipal(row: PrincipalRow | undefined): SessionPrincipal | null {
   if (!row) return null;
   return {
     userId: row.user_id,

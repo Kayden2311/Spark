@@ -5,7 +5,9 @@ import { buildApp, buildAuthApp } from "../src/app.js";
 import { loadAuthConfig, loadConfig } from "../src/config.js";
 import { hashPassword } from "../src/infrastructure/database/password.js";
 import { ACCOUNT_ROUTES } from "../src/routes/account-routes.js";
+import { OAUTH_ROUTES } from "../src/routes/oauth-routes-table.js";
 import { fakePool, principalRow } from "./fake-pool.js";
+import { fakeRedis } from "./fake-redis.js";
 
 const open: FastifyInstance[] = [];
 afterEach(async () => {
@@ -181,5 +183,143 @@ describe("API forwarding of account-security routes", () => {
     const app = await buildApp({ config: loadConfig({ NODE_ENV: "test" }), pool: fakePool().pool, rateLimit: false, logger: false });
     open.push(app);
     for (const route of ACCOUNT_ROUTES) expect(app.hasRoute({ method: route.method, url: route.url })).toBe(true);
+  });
+});
+
+describe("API forwarding of OAuth routes", () => {
+  const stateCookie = "ab".repeat(32);
+  const signupCookie = "cd".repeat(32);
+
+  function recorder(respond: () => Response) {
+    const seen: Array<{ url: string; method: string; headers: Record<string, string>; body: unknown }> = [];
+    const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+      seen.push({ url: String(input), method: String(init?.method), headers: init?.headers as Record<string, string>, body: init?.body });
+      return respond();
+    }) as typeof fetch;
+    return { seen, fetchImpl };
+  }
+  const redirect = () => {
+    const headers = new Headers({ location: "http://localhost:3000/workspace" });
+    headers.append("set-cookie", "spark_session=tok; Path=/; HttpOnly");
+    headers.append("set-cookie", "spark_oauth=; Path=/api/v1/auth/oauth; Max-Age=0");
+    return new Response(null, { status: 302, headers });
+  };
+  async function apiWith(fetchImpl: typeof fetch) {
+    const app = await buildApp({ config: loadConfig({ NODE_ENV: "test", AUTH_SERVICE_URL: "http://127.0.0.1:4100" }), pool: fakePool().pool, rateLimit: false, logger: false, fetchImpl });
+    open.push(app);
+    return app;
+  }
+  const allCookies = `theme=dark; spark_session=abc; spark_oauth=${stateCookie}; spark_oauth_signup=${signupCookie}; other=1`;
+
+  it("relays the redirect, its Location and every Set-Cookie, keeps the query, and accepts a cross-site navigation", async () => {
+    const { seen, fetchImpl } = recorder(redirect);
+    const app = await apiWith(fetchImpl);
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/auth/oauth/google/callback?code=c%2Fd&state=s&scope=a+b",
+      headers: { cookie: allCookies, "sec-fetch-site": "cross-site" },
+    });
+    expect(response.statusCode).toBe(302);
+    expect(response.headers.location).toBe("http://localhost:3000/workspace");
+    expect(response.headers["set-cookie"]).toEqual(["spark_session=tok; Path=/; HttpOnly", "spark_oauth=; Path=/api/v1/auth/oauth; Max-Age=0"]);
+    expect(response.headers["cache-control"]).toBe("private, no-store");
+    expect(seen[0]?.url).toBe("http://127.0.0.1:4100/api/v1/auth/oauth/google/callback?code=c%2Fd&state=s&scope=a+b");
+  });
+
+  it("forwards only the session and the two OAuth cookies on OAuth routes", async () => {
+    const { seen, fetchImpl } = recorder(redirect);
+    const app = await apiWith(fetchImpl);
+    for (const url of ["/api/v1/auth/oauth/github/start?intent=link", "/api/v1/auth/oauth/github/callback?code=c&state=s", "/api/v1/auth/oauth/signup"]) {
+      await app.inject({ method: "GET", url, headers: { cookie: allCookies } });
+    }
+    await app.inject({ method: "POST", url: "/api/v1/auth/oauth/signup", payload: { displayName: "Ada" }, headers: { cookie: allCookies } });
+    expect(seen).toHaveLength(4);
+    for (const request of seen) {
+      expect(request.headers.cookie).toBe(`spark_session=abc; spark_oauth=${stateCookie}; spark_oauth_signup=${signupCookie}`);
+    }
+    expect(seen[3]?.body).toBe(JSON.stringify({ displayName: "Ada" }));
+  });
+
+  it("forwards only the session cookie on other routes, including identities", async () => {
+    const { seen, fetchImpl } = recorder(() => new Response("{}", { status: 200, headers: { "content-type": "application/json" } }));
+    const app = await apiWith(fetchImpl);
+    await app.inject({ method: "GET", url: "/api/v1/auth/identities", headers: { cookie: allCookies } });
+    await app.inject({ method: "DELETE", url: "/api/v1/auth/identities/github", headers: { cookie: allCookies } });
+    await app.inject({ method: "POST", url: "/api/v1/auth/password/sign-in", payload: { email: "a@example.com", password: "x" }, headers: { cookie: allCookies } });
+    expect(seen.map((request) => request.headers.cookie)).toEqual(["spark_session=abc", "spark_session=abc", "spark_session=abc"]);
+    expect(seen.map((request) => `${request.method} ${new URL(request.url).pathname}`)).toEqual([
+      "GET /api/v1/auth/identities",
+      "DELETE /api/v1/auth/identities/github",
+      "POST /api/v1/auth/password/sign-in",
+    ]);
+  });
+
+  it("refuses a cross-site signup confirmation and unlink before forwarding", async () => {
+    const { seen, fetchImpl } = recorder(redirect);
+    const app = await apiWith(fetchImpl);
+    for (const [method, url, payload] of [["POST", "/api/v1/auth/oauth/signup", { displayName: "Ada" }], ["DELETE", "/api/v1/auth/identities/github", undefined]] as const) {
+      for (const headers of [{ origin: "https://evil.example" }, { "sec-fetch-site": "cross-site" }]) {
+        const response = await app.inject({ method, url, ...(payload ? { payload } : {}), headers });
+        expect(response.statusCode).toBe(403);
+      }
+    }
+    expect(seen).toHaveLength(0);
+  });
+
+  it("registers every OAuth route (the mock form outside production only)", async () => {
+    const app = await apiWith(recorder(redirect).fetchImpl);
+    for (const route of OAUTH_ROUTES) expect(app.hasRoute({ method: route.method, url: route.url })).toBe(true);
+    const previous = process.env.NODE_ENV;
+    process.env.NODE_ENV = "production";
+    try {
+      const production = await apiWith(recorder(redirect).fetchImpl);
+      for (const route of OAUTH_ROUTES) expect(production.hasRoute({ method: route.method, url: route.url })).toBe(!route.mockOnly);
+    } finally {
+      if (previous === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = previous;
+    }
+  });
+
+  it("runs a mock sign-in end to end through the API and the auth process", async () => {
+    const config = loadAuthConfig({ NODE_ENV: "test", OAUTH_MOCK: "1" });
+    const { pool } = fakePool([["auth_oauth_sign_in", () => [{ outcome: "signed_in", ...principalRow }]]]);
+    const auth = await buildAuthApp({ config, pool, redis: fakeRedis().redis, rateLimit: false, logger: false });
+    open.push(auth);
+    const app = await api(await auth.listen({ host: "127.0.0.1", port: 0 }));
+    const cookieOf = (response: { headers: Record<string, unknown> }, name: string) =>
+      [response.headers["set-cookie"]].flat().map(String).find((cookie) => cookie.startsWith(`${name}=`))?.split(";")[0] ?? "";
+
+    const start = await app.inject({ method: "GET", url: "/api/v1/auth/oauth/mock/start", headers: { "sec-fetch-site": "cross-site" } });
+    expect(start.statusCode).toBe(302);
+    const authorize = new URL(String(start.headers.location));
+    const stateCookieHeader = cookieOf(start, "spark_oauth");
+    expect(stateCookieHeader).toMatch(/^spark_oauth=[0-9a-f]{64}$/u);
+
+    const page = await app.inject({ method: "GET", url: `${authorize.pathname}${authorize.search}` });
+    expect(page.statusCode).toBe(200);
+    expect(page.headers["content-type"]).toContain("text/html");
+    expect(String(page.headers["content-security-policy"])).toContain("form-action 'self' http://localhost:3000");
+
+    // The form posts from the API's own origin, which is not an allowed frontend origin; it is exempt from the guard.
+    const submit = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/oauth/mock/authorize",
+      headers: { "content-type": "application/x-www-form-urlencoded", origin: "http://localhost:4000", "sec-fetch-site": "same-origin" },
+      payload: new URLSearchParams({
+        state: authorize.searchParams.get("state") ?? "",
+        code_challenge: authorize.searchParams.get("code_challenge") ?? "",
+        redirect_uri: authorize.searchParams.get("redirect_uri") ?? "",
+        subject: "mock-1",
+        display_name: "Mock One",
+      }).toString(),
+    });
+    expect(submit.statusCode).toBe(302);
+    const back = new URL(String(submit.headers.location));
+
+    const done = await app.inject({ method: "GET", url: `${back.pathname}${back.search}`, headers: { cookie: stateCookieHeader } });
+    expect(done.statusCode).toBe(302);
+    expect(done.headers.location).toBe("http://localhost:3000/workspace");
+    expect(cookieOf(done, "spark_session")).toMatch(/^spark_session=[0-9a-f]{64}$/u);
+    expect([done.headers["set-cookie"]].flat().join("\n")).toContain("spark_oauth=; Path=/api/v1/auth/oauth; HttpOnly; SameSite=Lax; Max-Age=0");
   });
 });

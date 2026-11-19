@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
 
+import { OAUTH_MOCK_AUTHORIZE_PATH } from "./oauth-routes-table.js";
 import { problem } from "./responses.js";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -13,6 +14,8 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 export function registerOriginGuard(app: FastifyInstance, allowedOrigins: readonly string[]): void {
   app.addHook("onRequest", async (request, reply) => {
     if (SAFE_METHODS.has(request.method) || !request.url.startsWith("/api/v1/")) return;
+    // The mock provider's form posts from the API's own origin (development only; the route is absent in production).
+    if (request.url.split("?")[0] === OAUTH_MOCK_AUTHORIZE_PATH) return;
     const site = request.headers["sec-fetch-site"];
     const origin = request.headers.origin;
     if (site === "cross-site" || (typeof origin === "string" && !allowedOrigins.includes(origin))) {
