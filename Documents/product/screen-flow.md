@@ -92,8 +92,11 @@ Expired, revoked, already used and unknown links get their own explanation with 
 | --- | --- | --- | --- | --- |
 | 1 | `/login` | Authenticate into Spark | Sign in with email/password or OAuth (GitHub, Google) | Implemented (UI/UX Pro Max) |
 | 2 | `/login` (Sign out) | Terminate current session | Revoke session & clear cookie | Implemented |
-| 3 | `/signup` | Register new user account; honors an on-site `?redirect=` (for example back to `/invitations/accept`) | Submit credentials | Implemented |
-| 4 | `/forgot-password` | Initiate password recovery | Request reset token | Planned |
+| 3 | `/signup` | Register new user account; honors an on-site `?redirect=` only for `/invitations/accept`, otherwise goes to `/verify-email` | Submit credentials | Implemented |
+| 4 | `/verify-email` | Signed-in unverified people land here from every workspace, admin, onboarding and Account page ("Check your inbox", Resend email, "Wrong email? Sign out"); the emailed `/verify-email#token=...` link confirms the address, shows "Email confirmed" and continues to `/workspace` | Open the link or resend | Implemented |
+| 5 | `/forgot-password` | Initiate password recovery; always answers "If an account exists for that email, we sent a reset link." | Request reset link | Implemented |
+| 6 | `/reset-password` | Opened from the emailed `/reset-password#token=...` link; the token is removed from the address bar; new password and confirmation (12 characters minimum); expired and used links show their own message with "Request a new link"; success goes to `/login` with "Password updated — sign in with your new password." | Set a new password | Implemented |
+| 7 | `/settings/account` | Account settings in the member app (tab beside Notifications): Password card (change, or set a first one), Sessions card (device, last active, "This device" tag, Sign out per device, "Sign out all other devices") and a placeholder Connected accounts card for the OAuth work | Change password, sign out devices | Implemented |
 
 ## Journey 6: Platform governance and moderation
 

@@ -14,6 +14,11 @@ export function problem(request: FastifyRequest, reply: FastifyReply, status: nu
   });
 }
 
+/** 403 for a signed-in user whose primary email is not confirmed yet; sent before any other authorization check. */
+export function emailUnverified(request: FastifyRequest, reply: FastifyReply) {
+  return problem(request, reply, 403, "Forbidden", "email_unverified", "Confirm your email address to continue.");
+}
+
 function cookieFlags(value: string, maxAgeSeconds: number, expired: boolean): string {
   const flags = [`${SESSION_COOKIE}=${value}`, "Path=/", "HttpOnly", "SameSite=Lax", `Max-Age=${maxAgeSeconds}`];
   if (expired) flags.push("Expires=Thu, 01 Jan 1970 00:00:00 GMT");

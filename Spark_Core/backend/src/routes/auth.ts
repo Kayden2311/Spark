@@ -35,6 +35,7 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthPluginOpti
         avatarUrl: principal.avatarUrl,
         role: primaryRole,
         platformRoles: principal.platformRoles,
+        emailVerified: principal.emailVerified,
       },
       workspaces: principal.workspaces,
       platformRoles: principal.platformRoles,

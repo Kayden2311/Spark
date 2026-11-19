@@ -8,6 +8,9 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useRouter } from "next/navigation";
+
+import { EMAIL_UNVERIFIED_EVENT, SESSION_EXPIRED_EVENT } from "./_lib/http";
 
 const API_BASE = "";
 
@@ -16,6 +19,8 @@ export interface AuthUser {
   email: string;
   displayName: string;
   avatarUrl: string | null;
+  /** False until the primary email is confirmed; the API refuses workspace and member calls until then. */
+  emailVerified?: boolean;
   role?: string;
   platformRoles?: string[];
 }
@@ -34,7 +39,8 @@ export interface AuthContextType {
   isAuthenticated: boolean;
   isLoading: boolean;
   login: (email: string, password: string) => Promise<{ success: boolean; error?: string; user?: AuthUser; platformRoles?: string[] }>;
-  signup: (displayName: string, email: string, password: string) => Promise<{ success: boolean; error?: string; user?: AuthUser }>;
+  /** `invitationToken` is sent only when the sign-up comes from an emailed workspace invitation (it proves the inbox). */
+  signup: (displayName: string, email: string, password: string, invitationToken?: string) => Promise<{ success: boolean; error?: string; user?: AuthUser }>;
   logout: () => Promise<void>;
   refreshSession: () => Promise<void>;
 }
@@ -55,6 +61,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [workspaces, setWorkspaces] = useState<AuthWorkspace[]>([]);
   const [platformRoles, setPlatformRoles] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const router = useRouter();
+
+  // Fallback for the /me flag: any API answering 403 `email_unverified` means the person must verify first.
+  useEffect(() => {
+    const onUnverified = () => {
+      setUser((current) => (current ? { ...current, emailVerified: false } : current));
+      if (window.location.pathname !== "/verify-email") router.push("/verify-email");
+    };
+    window.addEventListener(EMAIL_UNVERIFIED_EVENT, onUnverified);
+    return () => window.removeEventListener(EMAIL_UNVERIFIED_EVENT, onUnverified);
+  }, [router]);
+
+  // Any API answering 401 means the session is gone (revoked elsewhere, expired). Forget the user right away, so
+  // /login does not see a stale "authenticated" state and bounce the person back to the page that just failed.
+  useEffect(() => {
+    const onExpired = () => {
+      setUser(null);
+      setWorkspaces([]);
+      setPlatformRoles([]);
+      setIsLoading(false);
+    };
+    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+  }, []);
 
   const refreshSession = useCallback(async () => {
     try {
@@ -172,6 +202,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     displayName: string,
     email: string,
     password: string,
+    invitationToken?: string,
   ): Promise<{ success: boolean; error?: string; user?: AuthUser }> => {
     setIsLoading(true);
     try {
@@ -182,7 +213,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           "Content-Type": "application/json",
           Accept: "application/json, application/problem+json",
         },
-        body: JSON.stringify({ displayName, email, password }),
+        body: JSON.stringify(invitationToken ? { displayName, email, password, invitationToken } : { displayName, email, password }),
       });
 
       if (res.ok) {

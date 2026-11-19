@@ -2,7 +2,7 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import type { Pool, PoolClient } from "pg";
 
 import { loadSessionPrincipal, readSessionTokenHash, withSessionContext } from "../../infrastructure/database/session.js";
-import { problem } from "../responses.js";
+import { emailUnverified, problem } from "../responses.js";
 import { databaseDenial, invalidInputDetail, isInvalidParameter } from "../session-guard.js";
 
 export interface Member {
@@ -123,6 +123,10 @@ export function createMemberGuard(pool: Pool): MemberGuard {
       const principal = await loadSessionPrincipal(pool, tokenHash);
       if (!principal) {
         void problem(request, reply, 401, "Unauthorized", "session_expired", "Session expired or invalid.");
+        return null;
+      }
+      if (!principal.emailVerified) {
+        void emailUnverified(request, reply);
         return null;
       }
       return { userId: principal.userId, tokenHash };

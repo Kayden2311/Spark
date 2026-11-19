@@ -13,7 +13,7 @@
 ## How to run this plan in a new session
 
 - Read first: `AGENTS.md`, this plan, US-A4/US-A5, `rest-clean-compliance.md`, `database-schema.md`, `independent-review.md`; migrations `0006`/`0007`/`0008` (auth functions and the `spark_auth` login role), `0014` (`auth_register_password` without workspace), `0015`/`0016` (invitation acceptance and token issuing by the worker), `0021`/`0029` (worker email functions); `src/auth-server.ts`, `src/app.ts` (`buildAuthApp`), `src/routes/auth-credentials.ts`, `src/routes/auth-proxy.ts`, `src/routes/auth.ts`, `src/modules/outbox/*`, `src/modules/email/*`.
-- **Base branch:** `main` **after Phase 2 C2 is merged** (C2 is on `claude/community-posts-c2` and ends at migration `0037`). If C2 is not on `main` yet, ask the user whether to wait or to base A1 on the C2 branch. A1 takes the next free migration numbers (expected **0038**); keep the journal sequential. Branch name `feat/account-security-a1`. Do not push or merge without the user. **Commits carry no `Co-Authored-By` or other trailer.**
+- **Base branch:** `main` **after Phase 2 C2 is merged** (C2 is merged and ends at migration `0038`, `0038_c2_final_fixes.sql`). If C2 is not on `main` yet, ask the user whether to wait or to base A1 on the C2 branch. A1 takes the next free migration numbers (**0039** and **0040**); keep the journal sequential. Branch name `feat/account-security-a1`. Do not push or merge without the user. **Commits carry no `Co-Authored-By` or other trailer.**
 - Execute with superpowers:subagent-driven-development; ledger in `.superpowers/sdd/<plan>/progress.md`. **Tasks 1 and 2 need two independent first-pass reviewers — correctness and security — in parallel** (auth and credentials). Task 3 one reviewer with a security lens; Task 4 one reviewer. Final whole-branch review on the most capable model, one fix wave.
 - Local environment: PostgreSQL 18 on 127.0.0.1:5432 with all roles; Docker Desktop (`C:\Users\Admin\AppData\Local\Programs\DockerDesktop\Docker Desktop.exe`) then `pnpm infra:up` in `Spark_Core` (Redis + Mailpit at http://localhost:8025); `pnpm db:migrate`, `pnpm db:seed` in `Spark_Core/backend`; `pnpm dev` runs API, auth, worker and frontend. Ports: frontend 3000, API 4000, auth 4100.
 - Lessons for every dispatch: LF line endings; never `git add` `.superpowers`; never `git stash`; after shell work run `git status` and delete stray empty files at the repo root (names like `[{`, `(url.pathname`, `now()`), never commit them; stop only the processes you start and verify ports are free; restore `frontend/next-env.d.ts` if `next dev`/`build` rewrote it; `playwright-core` only in a scratch directory outside the repo (Chrome at `C:/Program Files/Google/Chrome/Application/chrome.exe`, `MSYS_NO_PATHCONV=1` in Git Bash); Fastify strips unknown body keys unless the schema rejects them (copy the `propertyNames` pattern from `src/routes/workspace/projects.ts`); global limiter 120 req/min per IP — pace E2E; known flaky: `tests/schedule-event-dialog.test.tsx` can exceed 5 s under load — re-run alone before calling it a regression.
@@ -45,7 +45,7 @@
 ### Task 1: Account tokens, verification gate and credential functions (migration A1-a)
 
 **Files:**
-- Create: `Spark_Core/backend/drizzle/00NN_account_security.sql` (NN = next free number, expected 38) + journal entry
+- Create: `Spark_Core/backend/drizzle/0039_account_security.sql` + journal entry
 - Modify: `src/infrastructure/database/schema.ts`, `scripts/seed-users.ts`, `scripts/seed-demo.ts`, `tests/database/schema.integration.ts`, `Documents/architecture/database-schema.md`
 
 **Interfaces (SQL; `auth_*` granted only to `spark_auth`, `worker_*` only to `spark_worker`):**
@@ -73,7 +73,7 @@
 ### Task 2: Invitation proof and the worker's account emails
 
 **Files:**
-- Create: migration `00NN+1_invitation_email_proof.sql` (+ journal); `src/modules/email/templates/verify-email.ts`, `templates/password-reset.ts`, `src/modules/outbox/account-emails.ts`
+- Create: migration `0040_invitation_email_proof.sql` (+ journal); `src/modules/email/templates/verify-email.ts`, `templates/password-reset.ts`, `src/modules/outbox/account-emails.ts`
 - Modify: `src/worker.ts` (poll account emails alongside the outbox and scheduled jobs), `tests/database/schema.integration.ts`
 - Test: `tests/account-emails.test.ts`, `tests/email-templates.test.ts`
 

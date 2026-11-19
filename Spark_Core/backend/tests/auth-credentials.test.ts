@@ -35,6 +35,81 @@ describe("auth process credential routes", () => {
     await app.close();
   });
 
+  describe("sign-up with an invitation token", () => {
+    const invitationToken = "ab".repeat(32);
+    const register: [string, () => unknown[]] = ["auth_register_password", () => [{ user_id: principalRow.user_id, workspace_id: null, workspace_name: null, workspace_slug: null }]];
+    const sqlOf = (calls: Array<{ sql: string }>) => calls.map((call) => call.sql.trim().split("(")[0] ?? "");
+
+    it("registers and proves the invitation in one transaction, reporting emailVerified", async () => {
+      const { pool, calls } = fakePool([register, ["auth_verify_email_by_invitation", () => [{ result: "verified" }]]]);
+      const app = await authApp(pool);
+      const response = await app.inject({ method: "POST", url: "/api/v1/auth/password/sign-up", payload: { ...signUpBody, invitationToken } });
+      expect(response.statusCode).toBe(201);
+      expect(response.json()).toMatchObject({ user: { emailVerified: true } });
+      const order = calls.map((call) => call.sql);
+      const begin = order.indexOf("BEGIN");
+      const registerAt = order.findIndex((sql) => sql.includes("auth_register_password"));
+      const proofAt = order.findIndex((sql) => sql.includes("auth_verify_email_by_invitation"));
+      const commit = order.indexOf("COMMIT");
+      expect(begin).toBeGreaterThanOrEqual(0);
+      expect(begin).toBeLessThan(registerAt);
+      expect(registerAt).toBeLessThan(proofAt);
+      expect(proofAt).toBeLessThan(commit);
+      expect(order.filter((sql) => sql === "BEGIN")).toHaveLength(1);
+      // The proof uses the new session's hash (the cookie value) and the hashed invitation token.
+      const proof = calls[proofAt];
+      expect(proof?.params[1]).toEqual(createHash("sha256").update(invitationToken).digest());
+      expect(String(response.headers["set-cookie"])).toMatch(/^spark_session=[0-9a-f]{64};/);
+      expect(sqlOf(calls)).not.toContain("ROLLBACK");
+      await app.close();
+    });
+
+    it("still creates the account unverified when the invitation does not match or is invalid", async () => {
+      for (const result of ["mismatch", "invalid_invitation"]) {
+        const { pool, calls } = fakePool([register, ["auth_verify_email_by_invitation", () => [{ result }]]]);
+        const app = await authApp(pool);
+        const response = await app.inject({ method: "POST", url: "/api/v1/auth/password/sign-up", payload: { ...signUpBody, invitationToken } });
+        expect(response.statusCode).toBe(201);
+        expect(response.json()).toMatchObject({ user: { emailVerified: false } });
+        expect(calls.some((call) => call.sql === "COMMIT")).toBe(true);
+        await app.close();
+      }
+    });
+
+    it("keeps the sign-up when the proof call itself raises", async () => {
+      const { pool, calls } = fakePool([register, ["auth_verify_email_by_invitation", () => dbError("22023")]]);
+      const app = await authApp(pool);
+      const response = await app.inject({ method: "POST", url: "/api/v1/auth/password/sign-up", payload: { ...signUpBody, invitationToken } });
+      expect(response.statusCode).toBe(201);
+      expect(response.json()).toMatchObject({ user: { emailVerified: false } });
+      expect(calls.map((call) => call.sql)).toContain("ROLLBACK TO SAVEPOINT invitation_proof");
+      expect(calls.map((call) => call.sql)).toContain("COMMIT");
+      await app.close();
+    });
+
+    it("makes no proof call without a token and rejects malformed tokens and unknown keys", async () => {
+      const { pool, calls } = fakePool([register]);
+      const app = await authApp(pool);
+      const plain = await app.inject({ method: "POST", url: "/api/v1/auth/password/sign-up", payload: signUpBody });
+      expect(plain.statusCode).toBe(201);
+      expect(plain.json()).toMatchObject({ user: { emailVerified: false } });
+      expect(calls.some((call) => call.sql.includes("auth_verify_email_by_invitation"))).toBe(false);
+      for (const payload of [{ ...signUpBody, invitationToken: "AB".repeat(32) }, { ...signUpBody, invitationToken: "ab" }, { ...signUpBody, extra: 1 }]) {
+        expect((await app.inject({ method: "POST", url: "/api/v1/auth/password/sign-up", payload })).statusCode).toBe(400);
+      }
+      await app.close();
+    });
+
+    it("rolls back and answers 409 for a duplicate email", async () => {
+      const { pool, calls } = fakePool([["auth_register_password", () => dbError("23505", "user_emails_normalized_email_key")]]);
+      const app = await authApp(pool);
+      const response = await app.inject({ method: "POST", url: "/api/v1/auth/password/sign-up", payload: { ...signUpBody, invitationToken } });
+      expect(response.statusCode).toBe(409);
+      expect(calls.map((call) => call.sql)).toContain("ROLLBACK");
+      await app.close();
+    });
+  });
+
   it("returns the same 401 for unknown emails and wrong passwords", async () => {
     const hash = await hashPassword("the-right-password");
     const app = await authApp(fakePool([

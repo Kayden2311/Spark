@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { useAuth } from "../auth-context";
+import { isInvitationPath, isUnverified, VERIFY_EMAIL_PATH } from "../_lib/email-gate";
 import { safeRedirect } from "../safe-redirect";
 import { HeroParticles } from "../hero-particles";
 import { SparkLogo as SparkMark } from "../brand/spark-logo";
@@ -62,6 +63,7 @@ function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirectQuery = safeRedirect(searchParams.get("redirect"));
+  const resetNotice = searchParams.get("notice") === "password-reset";
 
   const { isAuthenticated, user, platformRoles, login, isLoading: authLoading } = useAuth();
 
@@ -74,6 +76,10 @@ function LoginForm() {
   // If already authenticated, redirect to appropriate destination
   useEffect(() => {
     if (isAuthenticated && !authLoading) {
+      if (isUnverified(user) && !isInvitationPath(redirectQuery)) {
+        router.replace(VERIFY_EMAIL_PATH);
+        return;
+      }
       const userRole = user?.role || "";
       const isPlatformStaff =
         ["super_admin", "platform_admin", "community_moderator", "content_moderator", "campaign_moderator"].includes(userRole) ||
@@ -104,6 +110,10 @@ function LoginForm() {
     setIsSubmitting(false);
 
     if (result.success) {
+      if (isUnverified(result.user) && !isInvitationPath(redirectQuery)) {
+        router.replace(VERIFY_EMAIL_PATH);
+        return;
+      }
       if (redirectQuery) {
         router.push(redirectQuery);
         return;
@@ -169,6 +179,12 @@ function LoginForm() {
         <div className="authDivider">
           <span>or continue with email</span>
         </div>
+
+        {resetNotice && !error && (
+          <div className="authNoticeBanner" role="status">
+            <span>Password updated — sign in with your new password.</span>
+          </div>
+        )}
 
         {/* Error Alert */}
         {error && (

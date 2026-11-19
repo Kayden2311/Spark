@@ -4,7 +4,7 @@ import type { Pool, PoolClient } from "pg";
 import { loadSessionPrincipal, readSessionTokenHash, withSessionContext } from "../../infrastructure/database/session.js";
 import { STAGE_CODES, TOPIC_SLUGS, stageLabel, topicName } from "../../modules/communities/domain/catalog.js";
 import { formatEtag } from "../../modules/work/domain/etag.js";
-import { problem } from "../responses.js";
+import { emailUnverified, problem } from "../responses.js";
 import { databaseDenial, invalidInputDetail, isInvalidParameter } from "../session-guard.js";
 
 // Discovery is public: a valid session only changes what the database lets the caller see (private/hidden
@@ -355,6 +355,7 @@ export function registerDiscoveryRoutes(app: FastifyInstance, pool: Pool): void 
       if (!tokenHash) return problem(request, reply, 401, "Unauthorized", "unauthenticated", "No active session.");
       const principal = await loadSessionPrincipal(pool, tokenHash);
       if (!principal) return problem(request, reply, 401, "Unauthorized", "session_expired", "Session expired or invalid.");
+      if (!principal.emailVerified) return emailUnverified(request, reply);
       const rows = await readAs(pool, request, reply, { tokenHash }, async (client) =>
         (await client.query<CardRow>(`SELECT ${CARD_COLUMNS} FROM spark.my_communities()`)).rows);
       if (!rows) return reply;

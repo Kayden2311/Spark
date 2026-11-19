@@ -12,6 +12,7 @@ import { registerCommunityRoutes } from "./routes/communities/index.js";
 import { registerAdminRoutes } from "./routes/admin/index.js";
 import { registerWorkspaceRoutes } from "./routes/workspace/index.js";
 import { registerOriginGuard } from "./routes/origin-guard.js";
+import { registerAccountRoutes } from "./routes/account-credentials.js";
 import { registerCredentialRoutes } from "./routes/auth-credentials.js";
 import { registerAuthProxyRoutes } from "./routes/auth-proxy.js";
 import { registerAuthRoutes } from "./routes/auth.js";
@@ -238,6 +239,9 @@ export async function buildAuthApp(options: BuildAuthAppOptions): Promise<Fastif
     rateLimit: options.rateLimit,
     logger: options.logger,
   });
-  if (options.pool) registerCredentialRoutes(app, { pool: options.pool });
+  if (options.pool) {
+    registerCredentialRoutes(app, { pool: options.pool });
+    registerAccountRoutes(app, { pool: options.pool, redis: options.redis });
+  }
   return app;
 }
