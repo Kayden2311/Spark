@@ -51,3 +51,7 @@ export const ACCOUNT_ROUTES: readonly AccountRoute[] = [
 
 /** Second forgot-password bucket, per normalized email, enforced in the auth process (the key is hashed). */
 export const FORGOT_EMAIL_LIMIT = { max: 3, windowSeconds: 60 * 60 } as const;
+
+/** Per-user buckets (Redis, keyed on the user id so all of a user's sessions share them) beside the per-session plugin limits. */
+export const RESEND_USER_LIMIT = { max: 3, windowSeconds: 60 * 60 } as const;
+export const CHANGE_PASSWORD_USER_LIMIT = { max: 5, windowSeconds: 10 * 60 } as const;

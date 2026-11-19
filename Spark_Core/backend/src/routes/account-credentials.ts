@@ -10,10 +10,12 @@ import {
   EMAIL_VERIFICATION_CONFIRM_PATH,
   EMAIL_VERIFICATION_INVITATION_PATH,
   EMAIL_VERIFICATION_PATH,
+  CHANGE_PASSWORD_USER_LIMIT,
   FORGOT_EMAIL_LIMIT,
   PASSWORD_CHANGE_PATH,
   PASSWORD_FORGOT_PATH,
   PASSWORD_RESET_PATH,
+  RESEND_USER_LIMIT,
   SESSIONS_PATH,
   SESSIONS_REVOKE_OTHERS_PATH,
   SESSION_BY_ID_PATH,
@@ -93,6 +95,30 @@ export function registerAccountRoutes(app: FastifyInstance, options: AccountRout
     )).rows;
   }
 
+  /**
+   * Fixed-window bucket in Redis; answers 429 with Retry-After and returns false when full. Fails closed:
+   * a Redis error propagates as a 500, like the plugin limiter (skipOnError false). No-op without Redis (tests).
+   */
+  async function takeToken(request: FastifyRequest, reply: FastifyReply, key: string, limit: { max: number; windowSeconds: number }): Promise<boolean> {
+    if (!redis) return true;
+    await redis.set(key, 0, "EX", limit.windowSeconds, "NX");
+    if ((await redis.incr(key)) <= limit.max) return true;
+    reply.header("Retry-After", String(Math.max(1, await redis.ttl(key))));
+    void problem(request, reply, 429, "Too Many Requests", "rate_limit_exceeded", "Too many attempts. Try again later.");
+    return false;
+  }
+
+  /** Per-user bucket: resolves the session's user (401 when dead) so every session of one user shares the count. */
+  async function takeUserToken(request: FastifyRequest, reply: FastifyReply, hash: Buffer, name: string, limit: { max: number; windowSeconds: number }): Promise<boolean> {
+    if (!redis) return true;
+    const principal = await loadSessionPrincipal(pool, hash);
+    if (!principal) {
+      void sessionExpired(request, reply);
+      return false;
+    }
+    return takeToken(request, reply, `spark-auth-${name}:${principal.userId}`, limit);
+  }
+
   /** Runs a database call, answering 400 for the 22023 errors our own functions raise. Undefined after answering. */
   async function guarded<T>(request: FastifyRequest, reply: FastifyReply, work: () => Promise<T>): Promise<T | undefined> {
     try {
@@ -118,6 +144,7 @@ export function registerAccountRoutes(app: FastifyInstance, options: AccountRout
     noStore(reply);
     const hash = requireCookie(request, reply);
     if (!hash) return reply;
+    if (!(await takeUserToken(request, reply, hash, "resend-verification", RESEND_USER_LIMIT))) return reply;
     const result = (await pool.query<{ result: string }>("SELECT spark.auth_request_email_verification($1) AS result", [hash])).rows[0]?.result;
     if (result === "queued") return reply.code(202).send({ status: "queued" });
     if (result === "already_verified") return reply.code(200).send({ status: "verified" });
@@ -172,11 +199,7 @@ export function registerAccountRoutes(app: FastifyInstance, options: AccountRout
       if (redis) {
         // Per-email bucket over the submitted address (known or not), so the answer reveals nothing; the key is a hash.
         const key = `spark-auth-forgot-email:${createHash("sha256").update(email).digest("hex")}`;
-        await redis.set(key, 0, "EX", FORGOT_EMAIL_LIMIT.windowSeconds, "NX");
-        if ((await redis.incr(key)) > FORGOT_EMAIL_LIMIT.max) {
-          reply.header("Retry-After", String(Math.max(1, await redis.ttl(key))));
-          return problem(request, reply, 429, "Too Many Requests", "rate_limit_exceeded", "Too many reset requests for this address. Try again later.");
-        }
+        if (!(await takeToken(request, reply, key, FORGOT_EMAIL_LIMIT))) return reply;
       }
       // Same call, same answer whether or not the account exists; the worker sends the email.
       await pool.query("SELECT spark.auth_request_password_reset($1)", [email]);
@@ -214,6 +237,7 @@ export function registerAccountRoutes(app: FastifyInstance, options: AccountRout
       noStore(reply);
       const hash = requireCookie(request, reply);
       if (!hash) return reply;
+      if (!(await takeUserToken(request, reply, hash, "change-password", CHANGE_PASSWORD_USER_LIMIT))) return reply;
       // Also the liveness check (no rows: no live session) and the source of otherSessionsRevoked.
       const sessions = await listSessions(hash);
       if (sessions.length === 0) return sessionExpired(request, reply);

@@ -413,3 +413,66 @@ describe("deviceLabel", () => {
     expect(deviceLabel(null)).toBeNull();
   });
 });
+
+describe("per-user rate limits", () => {
+  const cookieA = `spark_session=${"a".repeat(64)}`;
+  const cookieB = `spark_session=${"b".repeat(64)}`;
+  const otherUser = "99999999-9999-4999-8999-999999999999";
+
+  function fakeRedis() {
+    const store = new Map<string, number>();
+    const keys: string[] = [];
+    const redis = {
+      set: async (key: string) => { keys.push(key); if (!store.has(key)) store.set(key, 0); return "OK"; },
+      incr: async (key: string) => { const next = (store.get(key) ?? 0) + 1; store.set(key, next); return next; },
+      ttl: async () => 900,
+    } as unknown as Redis;
+    return { redis, keys };
+  }
+  // Two sessions (cookies a and b) belong to the same user; cookie c belongs to someone else.
+  const principals: [string, QueryHandler] = ["auth_session_principal", (_sql, params) => {
+    const hash = (params[0] as Buffer).toString("hex");
+    const user = hash === sha("c".repeat(64)).toString("hex") ? otherUser : principalRow.user_id;
+    return [{ ...principalRow, user_id: user }];
+  }];
+
+  it("shares one resend bucket (3/hour) across a user's sessions, with Retry-After and no-store", async () => {
+    const { redis, keys } = fakeRedis();
+    const { app, called } = await harness([principals, ["auth_request_email_verification", () => [{ result: "queued" }]]], redis);
+    const url = "/api/v1/auth/email-verification";
+    const statuses: number[] = [];
+    for (const c of [cookieA, cookieB, cookieA, cookieB]) statuses.push((await app.inject({ method: "POST", url, headers: { cookie: c } })).statusCode);
+    expect(statuses).toEqual([202, 202, 202, 429]);
+    const limited = await app.inject({ method: "POST", url, headers: { cookie: cookieB } });
+    expect(limited.statusCode).toBe(429);
+    expect(limited.headers["retry-after"]).toBe("900");
+    expect(limited.headers["cache-control"]).toBe("private, no-store");
+    expect(limited.json()).toMatchObject({ code: "rate_limit_exceeded" });
+    expect(called("auth_request_email_verification")).toHaveLength(3);
+    expect(keys.every((key) => key === `spark-auth-resend-verification:${principalRow.user_id}`)).toBe(true);
+    // Another user is unaffected.
+    expect((await app.inject({ method: "POST", url, headers: { cookie: `spark_session=${"c".repeat(64)}` } })).statusCode).toBe(202);
+  });
+
+  it("shares one change-password bucket (5 per 10 minutes) across a user's sessions", async () => {
+    const { redis } = fakeRedis();
+    const { app, called } = await harness([principals, ["auth_list_sessions", () => [session()]], ["auth_password_for_change", () => []], ["auth_change_password", () => [{ result: "changed" }]]], redis);
+    const url = "/api/v1/auth/password/change";
+    const payload = { newPassword: "a-brand-new-password-1" };
+    const statuses: number[] = [];
+    for (let i = 0; i < 6; i += 1) statuses.push((await app.inject({ method: "POST", url, payload, headers: { cookie: i % 2 ? cookieA : cookieB } })).statusCode);
+    expect(statuses).toEqual([200, 200, 200, 200, 200, 429]);
+    expect(called("auth_change_password")).toHaveLength(5);
+  });
+
+  it("answers 401 for a dead session instead of spending a bucket, and fails closed when Redis is down", async () => {
+    const { redis, keys } = fakeRedis();
+    const dead = await harness([["auth_session_principal", () => []]], redis);
+    expect((await dead.app.inject({ method: "POST", url: "/api/v1/auth/email-verification", headers: { cookie: cookieA } })).statusCode).toBe(401);
+    expect(keys).toHaveLength(0);
+    const broken = { set: async () => { throw new Error("redis down"); } } as unknown as Redis;
+    const closed = await harness([principals, ["auth_request_email_verification", () => [{ result: "queued" }]]], broken);
+    expect((await closed.app.inject({ method: "POST", url: "/api/v1/auth/email-verification", headers: { cookie: cookieA } })).statusCode).toBe(500);
+    expect(closed.called("auth_request_email_verification")).toHaveLength(0);
+  });
+});
