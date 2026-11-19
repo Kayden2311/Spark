@@ -38,8 +38,17 @@ export async function assertRuntimeRole(pool: Pool): Promise<void> {
        (SELECT bool_or(has_function_privilege(f.oid, 'EXECUTE')) FROM unnest(ARRAY[
           to_regprocedure('spark.auth_start_session(uuid,bytea,timestamptz,text)'),
           to_regprocedure('spark.auth_password_login(text)'),
-          to_regprocedure('spark.auth_register_password(text,text,text,bytea,timestamptz)')]) AS f(oid)
-        HAVING count(f.oid) = 3) AS starts_sessions
+          to_regprocedure('spark.auth_register_password(text,text,text,bytea,timestamptz)'),
+          to_regprocedure('spark.auth_request_email_verification(bytea)'),
+          to_regprocedure('spark.auth_verify_email(bytea)'),
+          to_regprocedure('spark.auth_request_password_reset(text)'),
+          to_regprocedure('spark.auth_reset_password(bytea,text)'),
+          to_regprocedure('spark.auth_password_for_change(bytea)'),
+          to_regprocedure('spark.auth_change_password(bytea,text)'),
+          to_regprocedure('spark.auth_list_sessions(bytea)'),
+          to_regprocedure('spark.auth_revoke_session_by_id(bytea,uuid)'),
+          to_regprocedure('spark.auth_revoke_other_sessions(bytea)')]) AS f(oid)
+        HAVING count(f.oid) = 12) AS starts_sessions
      FROM pg_catalog.pg_roles r WHERE r.rolname = current_user`,
   );
   const runtime = result.rows[0];

@@ -20,8 +20,9 @@ ALTER TABLE spark.account_tokens
 -- Tokens that exist before this migration were never mailed by the worker.
 UPDATE spark.account_tokens SET delivery_status = 'skipped';
 --> statement-breakpoint
+-- The claim sweep also touches consumed and expired pending rows, so the predicate is only the status.
 CREATE INDEX account_tokens_pending_delivery ON spark.account_tokens (available_at)
-  WHERE delivery_status = 'pending' AND consumed_at IS NULL;
+  WHERE delivery_status = 'pending';
 --> statement-breakpoint
 ALTER TABLE spark.sessions
   ADD COLUMN user_agent text,
@@ -225,7 +226,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   JOIN spark.password_credentials c ON c.user_id = l.user_id;
 $$;
 --> statement-breakpoint
--- Stores the new hash and revokes every other session; the calling session stays signed in.
+-- Stores the new hash, revokes every other session and consumes outstanding reset links; the calling session stays signed in.
 CREATE FUNCTION spark.auth_change_password(p_session_hash bytea, p_password_hash text) RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 #variable_conflict use_column
@@ -240,6 +241,10 @@ BEGIN
   INSERT INTO spark.password_credentials (user_id, password_hash) VALUES (actor, p_password_hash)
     ON CONFLICT (user_id) DO UPDATE SET password_hash = EXCLUDED.password_hash, password_changed_at = now();
   UPDATE spark.sessions s SET revoked_at = now() WHERE s.user_id = actor AND s.id <> current_session AND s.revoked_at IS NULL;
+  -- A reset link requested before the change must stop working.
+  UPDATE spark.account_tokens t SET consumed_at = now(), delivery_status = CASE WHEN t.delivery_status = 'pending' THEN 'skipped' ELSE t.delivery_status END,
+      locked_until = NULL, lock_token = NULL
+    WHERE t.user_id = actor AND t.purpose = 'reset_password' AND t.consumed_at IS NULL;
   RETURN 'changed';
 END $$;
 --> statement-breakpoint

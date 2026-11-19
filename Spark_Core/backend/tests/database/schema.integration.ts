@@ -7469,6 +7469,25 @@ describe("Account security credentials", () => {
     expect(await alive(who.token)).toBe(true);
   });
 
+  it("queues no reset for an account with neither a password nor an identity", async () => {
+    await quiesce();
+    const who = await register("Bare");
+    await owner.query("SET ROLE spark_owner");
+    await owner.query(`DELETE FROM ${table("password_credentials")} WHERE user_id=$1`, [who.id]);
+    await requestReset(who.email);
+    expect(await tokensOf(who.id, "reset_password")).toEqual([]);
+  });
+
+  it("keeps the gate closed when only a non-primary email is verified", async () => {
+    await quiesce();
+    const who = await register("Secondary");
+    await owner.query("SET ROLE spark_owner");
+    await owner.query(`INSERT INTO ${table("user_emails")} (user_id,email,normalized_email,is_primary,verified_at) VALUES ($1,$2,$2,false,now())`, [who.id, `${randomUUID()}@second.test`]);
+    expect(await verifiedAt(who.id)).toBeNull();
+    await expect(asSession(who.token, `SELECT * FROM ${fn("ws_create_workspace")}('Closed space',$1)`, [uniqueSlug()])).rejects.toMatchObject({ code: "28000" });
+    expect((await principalOf(who.token)).email_verified).toBe(false);
+  });
+
   it("lets an account without a password credential set one through a reset", async () => {
     await quiesce();
     const who = await register("Oauth only");
@@ -7503,6 +7522,12 @@ describe("Account security credentials", () => {
     expect(await alive(third)).toBe(false);
     expect(await alive(strangerSession)).toBe(true);
     expect(await changePassword(other, replacement)).toBe("no_session");
+    // A reset link requested before the change no longer works.
+    await requestReset(who.email);
+    const staleReset = await deliver(who.email, "reset_password");
+    expect(await changePassword(who.token, await hashPassword("Another fresh password here"))).toBe("changed");
+    expect((await tokensOf(who.id, "reset_password"))[0]!.consumed_at).not.toBeNull();
+    expect(await reset(staleReset, await hashPassword("Stale link password attempt"))).toBe("invalid_token");
     expect((await authRuntime.query(`SELECT * FROM ${fn("auth_password_for_change")}($1)`, [other])).rows).toEqual([]);
   });
 
