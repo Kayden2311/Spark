@@ -281,6 +281,13 @@
       "when": 1792988400000,
       "tag": "0039_account_security",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1793074800000,
+      "tag": "0040_invitation_email_proof",
+      "breakpoints": true
     }
   ]
 }

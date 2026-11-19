@@ -538,7 +538,7 @@ describe("Local PostgreSQL schema", () => {
     await applyMigrations(owner, folder, namespace, journal);
     await owner.query("SET ROLE spark_owner");
     const result = await owner.query(`SELECT count(*)::integer AS count FROM "${journal}".__drizzle_migrations`);
-    expect(result.rows[0].count).toBe(40);
+    expect(result.rows[0].count).toBe(41);
     const file = join(folder,"0001_integrity.sql"), original = await readFile(file,"utf8");
     try {
       await writeFile(file,original+"\n-- changed\n");
@@ -922,7 +922,7 @@ describe("Local PostgreSQL schema", () => {
     expect(authTables.rows).toEqual([]);
     const authFunctions = await owner.query(`SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
       WHERE n.nspname=$1 AND has_function_privilege('spark_auth',p.oid,'EXECUTE') ORDER BY p.proname`, [namespace]);
-    expect(authFunctions.rows.map((row) => row.proname)).toEqual(["auth_change_password","auth_list_sessions","auth_password_for_change","auth_password_login","auth_register_password","auth_request_email_verification","auth_request_password_reset","auth_reset_password","auth_revoke_other_sessions","auth_revoke_session","auth_revoke_session_by_id","auth_session_principal","auth_start_session","auth_verify_email"]);
+    expect(authFunctions.rows.map((row) => row.proname)).toEqual(["auth_change_password","auth_list_sessions","auth_password_for_change","auth_password_login","auth_register_password","auth_request_email_verification","auth_request_password_reset","auth_reset_password","auth_revoke_other_sessions","auth_revoke_session","auth_revoke_session_by_id","auth_session_principal","auth_start_session","auth_verify_email","auth_verify_email_by_invitation"]);
     const publicExecute = await owner.query(`SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) acl
       WHERE n.nspname=$1 AND acl.grantee=0 AND acl.privilege_type='EXECUTE'`, [namespace]);
     expect(publicExecute.rows).toEqual([]);
@@ -7699,9 +7699,72 @@ describe("Account security credentials", () => {
     await expect(runtime.query(`SELECT * FROM ${fn("auth_start_session")}($1,$2,$3,$4)`, [who.id, newTokenHash(), future(), "ua"])).rejects.toMatchObject({ code: "42501" });
   });
 
+  it("verifies the primary email from an invitation token only on an exact email match for a pending unexpired invitation", async () => {
+    await quiesce();
+    const inviter = await account("Proof Owner");
+    const workspace = (await createWorkspace(inviter, "Proof Co")).workspace_id!;
+    const proof = async (who: { token: Buffer }, hash: Buffer | null) =>
+      (await authRuntime.query(`SELECT ${fn("auth_verify_email_by_invitation")}($1,$2) AS outcome`, [who.token, hash])).rows[0].outcome as string;
+    const invitee = await register("Invitee");
+    // The invitation address is stored normalized, so a differently cased invite still matches.
+    const { invitation, token } = await inviteWithToken(inviter, workspace, ` ${invitee.email.toUpperCase()} `);
+    const other = await register("Other");
+    expect(await verifiedAt(invitee.id)).toBeNull();
+
+    expect(await proof(other, token)).toBe("mismatch");
+    expect(await verifiedAt(other.id)).toBeNull();
+    expect(await proof(invitee, newTokenHash())).toBe("invalid_invitation");
+    expect(await proof(invitee, randomBytes(16))).toBe("invalid_invitation");
+    expect(await proof(invitee, null)).toBe("invalid_invitation");
+    expect(await proof({ token: newTokenHash() }, token)).toBe("invalid_invitation");
+    expect(await verifiedAt(invitee.id)).toBeNull();
+
+    expect(await proof(invitee, token)).toBe("verified");
+    expect(await verifiedAt(invitee.id)).not.toBeNull();
+    expect(await proof(invitee, token)).toBe("already_verified");
+    // It proves the inbox only: the invitation stays pending and the user is not a member yet.
+    await owner.query("SET ROLE spark_owner");
+    expect((await owner.query(`SELECT status FROM ${table("workspace_invitations")} WHERE id=$1`, [invitation])).rows[0].status).toBe("pending");
+    expect((await owner.query(`SELECT 1 FROM ${table("workspace_memberships")} WHERE tenant_id=$1 AND user_id=$2`, [workspace, invitee.id])).rows).toEqual([]);
+    expect((await accept(invitee, token)).outcome).toBe("ok");
+    // After acceptance the token proves nothing, not even to someone else.
+    const late = await register("Late Invitee");
+    expect(await proof(late, token)).toBe("invalid_invitation");
+  });
+
+  it("refuses invitation proof for revoked, expired, accepted and archived-workspace invitations", async () => {
+    await quiesce();
+    const inviter = await account("Proof Owner 2");
+    const workspace = (await createWorkspace(inviter, "Proof Co 2")).workspace_id!;
+    const proof = async (who: Registered, hash: Buffer) =>
+      (await authRuntime.query(`SELECT ${fn("auth_verify_email_by_invitation")}($1,$2) AS outcome`, [who.token, hash])).rows[0].outcome as string;
+    const revoked = await register("Revoked"), expired = await register("Expired"), accepted = await register("Accepted"), archived = await register("Archived");
+    const a = await inviteWithToken(inviter, workspace, revoked.email);
+    await owner.query("SET ROLE spark_owner");
+    await owner.query(`UPDATE ${table("workspace_invitations")} SET status='revoked',revoked_at=now() WHERE id=$1`, [a.invitation]);
+    expect(await proof(revoked, a.token)).toBe("invalid_invitation");
+    const b = await inviteWithToken(inviter, workspace, expired.email);
+    await owner.query("SET ROLE spark_owner");
+    await owner.query(`UPDATE ${table("workspace_invitations")} SET expires_at=created_at+interval '1 millisecond' WHERE id=$1`, [b.invitation]);
+    expect(await proof(expired, b.token)).toBe("invalid_invitation");
+    const c = await inviteWithToken(inviter, workspace, accepted.email);
+    expect(await proof(accepted, c.token)).toBe("verified");
+    expect((await accept(accepted, c.token)).outcome).toBe("ok");
+    await owner.query("SET ROLE spark_owner");
+    await owner.query(`UPDATE ${table("user_emails")} SET verified_at=NULL WHERE user_id=$1`, [accepted.id]);
+    expect(await proof(accepted, c.token)).toBe("invalid_invitation");
+    const closed = (await createWorkspace(inviter, "Closed Co")).workspace_id!;
+    const d = await inviteWithToken(inviter, closed, archived.email);
+    await owner.query("SET ROLE spark_owner");
+    await owner.query(`UPDATE ${table("workspaces")} SET status='archived',archived_at=now(),version=version+1 WHERE id=$1`, [closed]);
+    expect(await proof(archived, d.token)).toBe("invalid_invitation");
+    expect(await verifiedAt(archived.id)).toBeNull();
+    for (const who of [revoked, expired, archived]) expect(await verifiedAt(who.id)).toBeNull();
+  });
+
   it("limits the new credential functions to their own roles", async () => {
     const authNames = ["auth_change_password", "auth_list_sessions", "auth_password_for_change", "auth_request_email_verification", "auth_request_password_reset", "auth_reset_password",
-      "auth_revoke_other_sessions", "auth_revoke_session_by_id", "auth_verify_email"];
+      "auth_revoke_other_sessions", "auth_revoke_session_by_id", "auth_verify_email", "auth_verify_email_by_invitation"];
     const workerNames = ["worker_claim_account_emails", "worker_issue_account_token", "worker_settle_account_email"];
     const reach = async (role: string) => (await owner.query(`SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
       WHERE n.nspname=$1 AND (p.proname LIKE 'auth\\_%' OR p.proname LIKE 'worker\\_%' OR p.proname LIKE 'account\\_%')
