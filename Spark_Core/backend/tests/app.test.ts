@@ -131,6 +131,8 @@ describe("Spark API", () => {
       DATABASE_SSL: "true",
       REDIS_URL: "rediss://redis.internal:6380",
       AUTH_TRUSTED_PROXIES: "10.0.0.5",
+      APP_BASE_URL: "https://spark.example",
+      API_BASE_URL: "https://api.spark.example",
     };
 
     expect(loadAuthConfig(base)).toMatchObject({ host: "127.0.0.1", port: 4100, trustedProxies: ["10.0.0.5"] });
@@ -141,6 +143,46 @@ describe("Spark API", () => {
     expect(() => loadAuthConfig({ ...base, MIGRATION_DATABASE_URL: "postgresql://spark_migrator:secret@db.internal/spark" })).toThrow("must not be set for the auth process");
     expect(() => loadAuthConfig({ NODE_ENV: "test", DATABASE_URL: "postgresql://spark_auth:x@127.0.0.1/spark" })).toThrow("different database role");
     expect(() => loadAuthConfig({ ...base, WORKER_DATABASE_URL: "postgresql://spark_worker:secret@db.internal/spark" })).toThrow("must not be set for the auth process");
+  });
+
+  it("configures OAuth providers, the mock switch and public URLs for the auth process", () => {
+    const base = {
+      NODE_ENV: "production",
+      AUTH_DATABASE_URL: "postgresql://spark_auth:secret@db.internal/spark",
+      DATABASE_SSL: "true",
+      REDIS_URL: "rediss://redis.internal:6380",
+      AUTH_TRUSTED_PROXIES: "10.0.0.5",
+      APP_BASE_URL: "https://spark.example/",
+      API_BASE_URL: "https://api.spark.example",
+    };
+    expect(loadAuthConfig(base)).toMatchObject({
+      appBaseUrl: "https://spark.example",
+      apiBaseUrl: "https://api.spark.example",
+      oauthMock: false,
+      googleClientId: undefined,
+      githubClientId: undefined,
+    });
+    expect(loadAuthConfig({ ...base, GOOGLE_CLIENT_ID: "gid", GOOGLE_CLIENT_SECRET: "gsecret", GITHUB_CLIENT_ID: "hid", GITHUB_CLIENT_SECRET: "hsecret" })).toMatchObject({
+      googleClientId: "gid",
+      googleClientSecret: "gsecret",
+      githubClientId: "hid",
+      githubClientSecret: "hsecret",
+    });
+    expect(() => loadAuthConfig({ ...base, GOOGLE_CLIENT_ID: "gid" })).toThrow("GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET");
+    expect(() => loadAuthConfig({ ...base, GITHUB_CLIENT_SECRET: "x" })).toThrow("GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET");
+    expect(() => loadAuthConfig({ ...base, OAUTH_MOCK: "1" })).toThrow("OAUTH_MOCK");
+    expect(() => loadAuthConfig({ ...base, API_BASE_URL: undefined })).toThrow("API_BASE_URL");
+    expect(() => loadAuthConfig({ ...base, API_BASE_URL: "http://api.spark.example" })).toThrow("API_BASE_URL must use HTTPS");
+    expect(() => loadAuthConfig({ ...base, API_BASE_URL: "https://api.spark.example/x?y=1" })).toThrow("API_BASE_URL");
+    expect(() => loadAuthConfig({ ...base, APP_BASE_URL: undefined })).toThrow("APP_BASE_URL");
+
+    expect(loadAuthConfig({ NODE_ENV: "test" })).toMatchObject({
+      appBaseUrl: "http://localhost:3000",
+      apiBaseUrl: "http://localhost:4000",
+      oauthMock: false,
+    });
+    expect(loadAuthConfig({ NODE_ENV: "test", OAUTH_MOCK: "1" }).oauthMock).toBe(true);
+    expect(loadAuthConfig({ NODE_ENV: "test", OAUTH_MOCK: "0" }).oauthMock).toBe(false);
   });
 
   it("gives the worker only its own credentials", () => {
