@@ -36,7 +36,7 @@ export async function assertRuntimeRole(pool: Pool): Promise<void> {
   const result = await pool.query<RoleProbe & { starts_sessions: boolean | null }>(
     `${ROLE_PROBE},
        (SELECT bool_or(has_function_privilege(f.oid, 'EXECUTE')) FROM unnest(ARRAY[
-          to_regprocedure('spark.auth_start_session(uuid,bytea,timestamptz)'),
+          to_regprocedure('spark.auth_start_session(uuid,bytea,timestamptz,text)'),
           to_regprocedure('spark.auth_password_login(text)'),
           to_regprocedure('spark.auth_register_password(text,text,text,bytea,timestamptz)')]) AS f(oid)
         HAVING count(f.oid) = 3) AS starts_sessions

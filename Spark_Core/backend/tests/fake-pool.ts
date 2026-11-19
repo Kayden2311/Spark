@@ -31,4 +31,5 @@ export const principalRow = {
   email: "admin@example.com",
   platform_roles: ["super_admin"],
   workspaces: [],
+  email_verified: true,
 };
