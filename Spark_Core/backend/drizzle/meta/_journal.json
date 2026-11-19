@@ -288,6 +288,13 @@
       "when": 1793074800000,
       "tag": "0040_invitation_email_proof",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1793161200000,
+      "tag": "0041_oauth_identities",
+      "breakpoints": true
     }
   ]
 }

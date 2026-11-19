@@ -538,7 +538,7 @@ describe("Local PostgreSQL schema", () => {
     await applyMigrations(owner, folder, namespace, journal);
     await owner.query("SET ROLE spark_owner");
     const result = await owner.query(`SELECT count(*)::integer AS count FROM "${journal}".__drizzle_migrations`);
-    expect(result.rows[0].count).toBe(41);
+    expect(result.rows[0].count).toBe(42);
     const file = join(folder,"0001_integrity.sql"), original = await readFile(file,"utf8");
     try {
       await writeFile(file,original+"\n-- changed\n");
@@ -922,7 +922,7 @@ describe("Local PostgreSQL schema", () => {
     expect(authTables.rows).toEqual([]);
     const authFunctions = await owner.query(`SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
       WHERE n.nspname=$1 AND has_function_privilege('spark_auth',p.oid,'EXECUTE') ORDER BY p.proname`, [namespace]);
-    expect(authFunctions.rows.map((row) => row.proname)).toEqual(["auth_change_password","auth_list_sessions","auth_password_for_change","auth_password_login","auth_register_password","auth_request_email_verification","auth_request_password_reset","auth_reset_password","auth_revoke_other_sessions","auth_revoke_session","auth_revoke_session_by_id","auth_session_principal","auth_start_session","auth_verify_email","auth_verify_email_by_invitation"]);
+    expect(authFunctions.rows.map((row) => row.proname)).toEqual(["auth_change_password","auth_has_password","auth_list_identities","auth_list_sessions","auth_oauth_create_account","auth_oauth_link","auth_oauth_sign_in","auth_oauth_unlink","auth_password_for_change","auth_password_login","auth_register_password","auth_request_email_verification","auth_request_password_reset","auth_reset_password","auth_revoke_other_sessions","auth_revoke_session","auth_revoke_session_by_id","auth_session_principal","auth_start_session","auth_verify_email","auth_verify_email_by_invitation"]);
     const publicExecute = await owner.query(`SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) acl
       WHERE n.nspname=$1 AND acl.grantee=0 AND acl.privilege_type='EXECUTE'`, [namespace]);
     expect(publicExecute.rows).toEqual([]);
@@ -7784,5 +7784,333 @@ describe("Account security credentials", () => {
     await expect(workerRuntime.query(`SELECT 1 FROM ${accountTokens} LIMIT 1`)).rejects.toMatchObject({ code: "42501" });
     await expect(authRuntime.query(`SELECT 1 FROM ${accountTokens} LIMIT 1`)).rejects.toMatchObject({ code: "42501" });
     await expect(runtime.query(`SELECT 1 FROM ${accountTokens} LIMIT 1`)).rejects.toMatchObject({ code: "42501" });
+  });
+});
+
+describe("OAuth identities", () => {
+  type Principal = { outcome: string; user_id: string | null; display_name: string | null; avatar_url: string | null; email: string | null; platform_roles: string[] | null; workspaces: unknown; email_verified: boolean | null };
+  const issuer = "https://accounts.google.com";
+  const identities = table("auth_identities"), sessionsTable = table("sessions"), emails = table("user_emails"), usersTable = table("users");
+  const subject = () => `sub-${randomUUID()}`;
+  const mailbox = () => `${randomUUID()}@example.com`;
+  const profile = (over: Partial<{ provider: string; issuer: string; subject: string; email: string | null; verified: boolean; name: string; avatar: string | null; token: Buffer; expires: Date; agent: string | null }> = {}) => ({
+    provider: "google", issuer, subject: subject(), email: mailbox() as string | null, verified: true, name: "Olive Auth", avatar: null as string | null, token: newTokenHash(), expires: future(), agent: "Vitest agent" as string | null, ...over,
+  });
+  type Profile = ReturnType<typeof profile>;
+  const args = (p: Profile) => [p.provider, p.issuer, p.subject, p.email, p.verified, p.name, p.avatar, p.token, p.expires, p.agent];
+  const signIn = async (p: Profile, db: pg.Pool = authRuntime) => (await db.query(`SELECT * FROM ${fn("auth_oauth_sign_in")}($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, args(p))).rows[0] as Principal;
+  const createAccount = async (p: Profile, db: pg.Pool = authRuntime) => (await db.query(`SELECT * FROM ${fn("auth_oauth_create_account")}($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, args(p))).rows[0] as Principal;
+  const link = async (session: Buffer, p: Pick<Profile, "provider" | "issuer" | "subject" | "email" | "verified">) =>
+    (await authRuntime.query(`SELECT ${fn("auth_oauth_link")}($1,$2,$3,$4,$5,$6) AS outcome`, [session, p.provider, p.issuer, p.subject, p.email, p.verified])).rows[0].outcome as string;
+  const unlink = async (session: Buffer, provider: string) => (await authRuntime.query(`SELECT ${fn("auth_oauth_unlink")}($1,$2) AS outcome`, [session, provider])).rows[0].outcome as string;
+  const listIdentities = async (session: Buffer) => (await authRuntime.query(`SELECT * FROM ${fn("auth_list_identities")}($1)`, [session])).rows as Array<{ provider: string; provider_email: string | null; linked_at: Date; last_login_at: Date | null }>;
+  const hasPassword = async (session: Buffer) => (await authRuntime.query(`SELECT ${fn("auth_has_password")}($1) AS has`, [session])).rows[0].has as boolean;
+  const asOwner = async () => { await owner.query("SET ROLE spark_owner"); };
+  const identityRows = async (p: Pick<Profile, "provider" | "issuer" | "subject">) => { await asOwner(); return (await owner.query(`SELECT * FROM ${identities} WHERE provider=$1 AND issuer=$2 AND provider_subject=$3`, [p.provider, p.issuer, p.subject])).rows; };
+  const sessionRow = async (token: Buffer) => { await asOwner(); return (await owner.query(`SELECT * FROM ${sessionsTable} WHERE token_hash=$1`, [token])).rows[0]; };
+  const usersWithEmail = async (email: string) => { await asOwner(); return (await owner.query(`SELECT user_id FROM ${emails} WHERE normalized_email=$1`, [email.trim().toLowerCase()])).rows; };
+  // A password account; verifies its primary email when asked.
+  async function register(verified: boolean, label = "Spark person") {
+    const email = mailbox(), token = newTokenHash();
+    const row = (await authRuntime.query(`SELECT * FROM ${fn("auth_register_password")}($1,$2,$3,$4,$5)`, [label, email, await hashPassword(`pw ${randomUUID()}`), token, future()])).rows[0];
+    await asOwner();
+    if (verified) await owner.query(`UPDATE ${emails} SET verified_at=now() WHERE user_id=$1 AND is_primary`, [row.user_id]);
+    return { id: row.user_id as string, email, token };
+  }
+  const noSignIn = (row: Principal) => { expect(row.user_id).toBeNull(); expect(row.email).toBeNull(); };
+
+  it("signs a known subject into its user, refreshes the provider email and starts an oauth session", async () => {
+    const who = profile({ email: mailbox(), verified: true, name: "Fresh" });
+    const created = await createAccount(who);
+    expect(created.outcome).toBe("created");
+    const again = profile({ ...who, token: newTokenHash(), email: "changed@example.com", verified: false, agent: "Second\u0007 agent" });
+    const row = await signIn(again);
+    expect(row).toMatchObject({ outcome: "signed_in", user_id: created.user_id, email_verified: true });
+    expect(row.platform_roles).toEqual([]);
+    expect(row.workspaces).toEqual([]);
+    const identity = (await identityRows(who))[0];
+    expect(identity).toMatchObject({ user_id: created.user_id, provider_email: "changed@example.com", provider_email_verified: false });
+    expect(identity.last_login_at).not.toBeNull();
+    expect(await sessionRow(again.token)).toMatchObject({ user_id: created.user_id, auth_method: "oauth", authenticated_identity_id: identity.id, user_agent: "Second agent" });
+    await asOwner();
+    expect((await owner.query(`SELECT last_login_at FROM ${usersTable} WHERE id=$1`, [created.user_id])).rows[0].last_login_at).not.toBeNull();
+  });
+
+  it("links a verified provider email to a verified Spark primary email and signs in (rule 2)", async () => {
+    const spark = await register(true);
+    const p = profile({ email: `  ${spark.email.toUpperCase()}  `, verified: true });
+    const first = await signIn(p);
+    expect(first).toMatchObject({ outcome: "linked_and_signed_in", user_id: spark.id, email: spark.email });
+    const rows = await identityRows(p);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ user_id: spark.id, provider_email_verified: true });
+    expect(await sessionRow(p.token)).toMatchObject({ auth_method: "oauth", authenticated_identity_id: rows[0].id });
+    expect((await signIn({ ...p, token: newTokenHash() })).outcome).toBe("signed_in");
+    expect(await identityRows(p)).toHaveLength(1);
+  });
+
+  it("never links by an unverified Spark email (takeover case) and creates nothing", async () => {
+    const victim = await register(false);
+    const p = profile({ email: victim.email, verified: true });
+    const row = await signIn(p);
+    expect(row.outcome).toBe("link_from_settings");
+    noSignIn(row);
+    expect(await identityRows(p)).toEqual([]);
+    expect(await sessionRow(p.token)).toBeUndefined();
+    const padded = profile({ email: ` ${victim.email.toUpperCase()} `, verified: true });
+    expect((await signIn(padded)).outcome).toBe("link_from_settings");
+    expect(await identityRows(padded)).toEqual([]);
+  });
+
+  it("never links by an unverified provider email, even to a verified Spark account (rule 3)", async () => {
+    const spark = await register(true);
+    const p = profile({ email: spark.email, verified: false });
+    expect((await signIn(p)).outcome).toBe("link_from_settings");
+    expect(await identityRows(p)).toEqual([]);
+    expect((await createAccount(p)).outcome).toBe("email_in_use");
+    expect(await usersWithEmail(spark.email)).toHaveLength(1);
+  });
+
+  it("answers link_from_settings when the matched user already has another identity for that provider", async () => {
+    const spark = await register(true);
+    expect((await signIn(profile({ email: spark.email }))).outcome).toBe("linked_and_signed_in");
+    const other = profile({ email: spark.email });
+    expect((await signIn(other)).outcome).toBe("link_from_settings");
+    expect(await identityRows(other)).toEqual([]);
+  });
+
+  it("asks for sign-up when nothing matches, without writing anything", async () => {
+    for (const p of [profile(), profile({ verified: false }), profile({ email: null, verified: false })]) {
+      const row = await signIn(p);
+      expect(row.outcome).toBe("needs_signup");
+      noSignIn(row);
+      expect(await identityRows(p)).toEqual([]);
+      expect(await sessionRow(p.token)).toBeUndefined();
+    }
+  });
+
+  it("refuses suspended and deleted users by identity or by verified email", async () => {
+    const byIdentity = profile();
+    const made = await createAccount(byIdentity);
+    const spark = await register(true);
+    await asOwner();
+    await owner.query(`UPDATE ${usersTable} SET status='suspended' WHERE id=ANY($1::uuid[])`, [[made.user_id, spark.id]]);
+    const again = { ...byIdentity, token: newTokenHash() };
+    const row = await signIn(again);
+    expect(row.outcome).toBe("account_suspended");
+    noSignIn(row);
+    expect(await sessionRow(again.token)).toBeUndefined();
+    const byEmail = profile({ email: spark.email });
+    expect((await signIn(byEmail)).outcome).toBe("account_suspended");
+    expect(await identityRows(byEmail)).toEqual([]);
+    await asOwner();
+    await owner.query(`UPDATE ${usersTable} SET status='deleted',deleted_at=now() WHERE id=$1`, [made.user_id]);
+    expect((await signIn({ ...byIdentity, token: newTokenHash() })).outcome).toBe("account_suspended");
+  });
+
+  it("creates a password-less account with a verified primary email when the provider verified it (rule 4)", async () => {
+    const p = profile({ name: "  New Person ", avatar: "https://example.com/a.png" });
+    const row = await createAccount(p);
+    expect(row).toMatchObject({ outcome: "created", display_name: "New Person", avatar_url: "https://example.com/a.png", email: p.email, email_verified: true });
+    await asOwner();
+    expect((await owner.query(`SELECT * FROM ${table("password_credentials")} WHERE user_id=$1`, [row.user_id])).rows).toEqual([]);
+    const email = (await owner.query(`SELECT * FROM ${emails} WHERE user_id=$1`, [row.user_id])).rows;
+    expect(email).toHaveLength(1);
+    expect(email[0]).toMatchObject({ is_primary: true, normalized_email: p.email });
+    expect(email[0].verified_at).not.toBeNull();
+    const identity = (await identityRows(p))[0];
+    expect(identity).toMatchObject({ user_id: row.user_id, provider_email: p.email, provider_email_verified: true });
+    expect(await sessionRow(p.token)).toMatchObject({ user_id: row.user_id, auth_method: "oauth", authenticated_identity_id: identity.id, user_agent: "Vitest agent" });
+    expect((await owner.query(`SELECT count(*)::integer AS n FROM ${table("account_tokens")} WHERE user_id=$1`, [row.user_id])).rows[0].n).toBe(0);
+  });
+
+  it("gates an account created with an unverified provider email until the A1 verification flow, with no password", async () => {
+    const p = profile({ verified: false });
+    const row = await createAccount(p);
+    expect(row).toMatchObject({ outcome: "created", email_verified: false });
+    await expect(asSession(p.token, `SELECT * FROM ${fn("ws_create_workspace")}('Gated oauth',$1)`, [`ws-${randomUUID().slice(0, 12)}`])).rejects.toMatchObject({ code: "28000" });
+    await asOwner();
+    const queued = (await owner.query(`SELECT id,purpose,user_email_id FROM ${table("account_tokens")} WHERE user_id=$1`, [row.user_id])).rows;
+    expect(queued).toHaveLength(1);
+    expect(queued[0].purpose).toBe("verify_email");
+    // The A1 path for an identity-only account: request a mail with the session alone, redeem the link, no password anywhere.
+    expect((await authRuntime.query(`SELECT ${fn("auth_request_email_verification")}($1) AS outcome`, [p.token])).rows[0].outcome).toBe("queued");
+    const redeem = newTokenHash();
+    await asOwner();
+    await owner.query(`UPDATE ${table("account_tokens")} SET token_hash=$2 WHERE user_id=$1 AND consumed_at IS NULL`, [row.user_id, redeem]);
+    expect((await authRuntime.query(`SELECT * FROM ${fn("auth_verify_email")}($1)`, [redeem])).rows[0]).toEqual({ outcome: "verified", user_id: row.user_id });
+    expect((await authRuntime.query(`SELECT email_verified FROM ${fn("auth_session_principal")}($1)`, [p.token])).rows[0].email_verified).toBe(true);
+    expect((await asSession(p.token, `SELECT * FROM ${fn("ws_create_workspace")}('Open oauth',$1)`, [`ws-${randomUUID().slice(0, 12)}`])).rows).toHaveLength(1);
+  });
+
+  it("refuses to create an account for a used identity or address and for a missing or malformed email", async () => {
+    const p = profile();
+    expect((await createAccount(p)).outcome).toBe("created");
+    const replay = await createAccount({ ...p, token: newTokenHash() });
+    expect(replay.outcome).toBe("identity_in_use");
+    noSignIn(replay);
+    const sameMail = profile({ email: p.email });
+    expect((await createAccount(sameMail)).outcome).toBe("email_in_use");
+    expect(await identityRows(sameMail)).toEqual([]);
+    expect(await usersWithEmail(p.email!)).toHaveLength(1);
+    const password = await register(false);
+    expect((await createAccount(profile({ email: password.email, verified: true }))).outcome).toBe("email_in_use");
+    for (const email of [null, "", "   ", "nobody"]) {
+      await expect(authRuntime.query(`SELECT * FROM ${fn("auth_oauth_create_account")}($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, args(profile({ email })))).rejects.toMatchObject({ code: "22023" });
+    }
+  });
+
+  it("creates exactly one user when the same subject signs up concurrently", async () => {
+    const pool = new pg.Pool({ connectionString: localConnection("AUTH_DATABASE_URL"), max: 6, connectionTimeoutMillis: 5000 });
+    try {
+      const p = profile();
+      const results = await Promise.all(Array.from({ length: 6 }, () => createAccount({ ...p, token: newTokenHash() }, pool)));
+      expect(results.filter((row) => row.outcome === "created")).toHaveLength(1);
+      expect(results.filter((row) => row.outcome === "identity_in_use")).toHaveLength(5);
+      expect(await usersWithEmail(p.email!)).toHaveLength(1);
+      expect(await identityRows(p)).toHaveLength(1);
+      // Three different subjects racing for one address: one wins, the others get email_in_use.
+      const mail = mailbox();
+      const racers = await Promise.all([profile({ email: mail }), profile({ email: mail }), profile({ email: mail })].map((x) => createAccount(x, pool)));
+      expect(racers.filter((row) => row.outcome === "created")).toHaveLength(1);
+      expect(racers.filter((row) => row.outcome === "email_in_use")).toHaveLength(2);
+      expect(await usersWithEmail(mail)).toHaveLength(1);
+      // Sign-in racing for the same new identity links once.
+      const spark = await register(true);
+      const q = profile({ email: spark.email });
+      const signins = await Promise.all(Array.from({ length: 4 }, () => signIn({ ...q, token: newTokenHash() }, pool)));
+      expect(signins.filter((row) => row.outcome === "linked_and_signed_in")).toHaveLength(1);
+      expect(signins.filter((row) => row.outcome === "signed_in")).toHaveLength(3);
+      expect(await identityRows(q)).toHaveLength(1);
+    } finally { await pool.end(); }
+  });
+
+  it("links from settings under the one-identity-per-provider rule", async () => {
+    const spark = await register(true);
+    const other = await register(true);
+    const g = profile();
+    expect(await link(spark.token, g)).toBe("linked");
+    expect(await link(spark.token, g)).toBe("already_linked");
+    expect(await link(other.token, g)).toBe("identity_in_use");
+    expect(await link(spark.token, profile())).toBe("provider_already_linked");
+    expect(await link(spark.token, profile({ provider: "github", issuer: "https://github.com" }))).toBe("linked");
+    expect(await link(newTokenHash(), profile())).toBe("no_session");
+    const revoked = await register(true);
+    await asOwner();
+    await owner.query(`UPDATE ${sessionsTable} SET revoked_at=now() WHERE token_hash=$1`, [revoked.token]);
+    expect(await link(revoked.token, profile())).toBe("no_session");
+    expect((await listIdentities(spark.token)).map((row) => row.provider).sort()).toEqual(["github", "google"]);
+    expect((await signIn({ ...g, token: newTokenHash() })).outcome).toBe("signed_in");
+  });
+
+  it("links an unverified-email account's identity from settings without verifying anything", async () => {
+    const victim = await register(false);
+    const g = profile({ email: victim.email, verified: true });
+    expect((await signIn(g)).outcome).toBe("link_from_settings");
+    expect(await link(victim.token, g)).toBe("linked");
+    await asOwner();
+    expect((await owner.query(`SELECT verified_at FROM ${emails} WHERE user_id=$1 AND is_primary`, [victim.id])).rows[0].verified_at).toBeNull();
+  });
+
+  it("unlinks while another sign-in method remains and refuses to remove the last one", async () => {
+    const withPassword = await register(true);
+    const g = profile(), h = profile({ provider: "github", issuer: "https://github.com" });
+    expect(await link(withPassword.token, g)).toBe("linked");
+    expect(await hasPassword(withPassword.token)).toBe(true);
+    expect(await unlink(withPassword.token, "google")).toBe("unlinked");
+    expect(await unlink(withPassword.token, "google")).toBe("not_linked");
+    expect(await identityRows(g)).toEqual([]);
+    expect(await unlink(newTokenHash(), "google")).toBe("no_session");
+
+    const only = profile();
+    await createAccount(only);
+    expect(await hasPassword(only.token)).toBe(false);
+    expect(await unlink(only.token, "google")).toBe("last_sign_in_method");
+    expect(await identityRows(only)).toHaveLength(1);
+    expect(await link(only.token, h)).toBe("linked");
+    expect(await unlink(only.token, "google")).toBe("unlinked");
+    expect(await unlink(only.token, "github")).toBe("last_sign_in_method");
+    expect(await unlink(only.token, "mock")).toBe("not_linked");
+  });
+
+  it("keeps the current session after unlinking and revokes the other sessions of that identity", async () => {
+    const spark = await register(true);
+    const g = profile({ email: spark.email });
+    expect((await signIn(g)).outcome).toBe("linked_and_signed_in");
+    const second = { ...g, token: newTokenHash() };
+    expect((await signIn(second)).outcome).toBe("signed_in");
+    expect(await unlink(g.token, "google")).toBe("unlinked");
+    expect((await sessionRow(g.token)).revoked_at).toBeNull();
+    expect(await sessionRow(g.token)).toMatchObject({ auth_method: "oauth", authenticated_identity_id: null });
+    expect((await sessionRow(second.token)).revoked_at).not.toBeNull();
+    expect((await authRuntime.query(`SELECT user_id FROM ${fn("auth_session_principal")}($1)`, [g.token])).rows).toHaveLength(1);
+    expect((await authRuntime.query(`SELECT user_id FROM ${fn("auth_session_principal")}($1)`, [second.token])).rows).toHaveLength(0);
+  });
+
+  it("serializes concurrent unlinks so one sign-in method always remains", async () => {
+    const pool = new pg.Pool({ connectionString: localConnection("AUTH_DATABASE_URL"), max: 2, connectionTimeoutMillis: 5000 });
+    try {
+      const g = profile(), h = profile({ provider: "github", issuer: "https://github.com" });
+      await createAccount(g);
+      expect(await link(g.token, h)).toBe("linked");
+      const outcomes = await Promise.all(["google", "github"].map(async (provider) =>
+        (await pool.query(`SELECT ${fn("auth_oauth_unlink")}($1,$2) AS outcome`, [g.token, provider])).rows[0].outcome as string));
+      expect(outcomes.sort()).toEqual(["last_sign_in_method", "unlinked"]);
+      expect(await listIdentities(g.token)).toHaveLength(1);
+    } finally { await pool.end(); }
+  });
+
+  it("lists identities and reports whether the caller has a password", async () => {
+    const p = profile({ email: `${randomUUID()}@Example.com` });
+    await createAccount(p);
+    const rows = await listIdentities(p.token);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ provider: "google", provider_email: p.email!.toLowerCase() });
+    expect(rows[0].linked_at).toBeInstanceOf(Date);
+    expect(await listIdentities(newTokenHash())).toEqual([]);
+    expect(await hasPassword(newTokenHash())).toBe(false);
+    const spark = await register(true);
+    expect(await listIdentities(spark.token)).toEqual([]);
+    expect(await hasPassword(spark.token)).toBe(true);
+  });
+
+  it("enforces one identity per provider per user and the provider list in the table", async () => {
+    const spark = await register(true);
+    await asOwner();
+    const insert = (provider: string, sub: string) => owner.query(`INSERT INTO ${identities} (user_id,provider,issuer,provider_subject) VALUES ($1,$2,'iss',$3)`, [spark.id, provider, sub]);
+    await insert("github", subject());
+    await rollback(async () => { await expect(insert("github", subject())).rejects.toMatchObject({ code: "23505" }); });
+    await rollback(async () => { await expect(insert("facebook", subject())).rejects.toMatchObject({ code: "23514" }); });
+    await insert("mock", subject());
+  });
+
+  it("rejects malformed input", async () => {
+    const bad: Array<Parameters<typeof profile>[0]> = [{ provider: "facebook" }, { issuer: "  " }, { subject: "" }, { token: Buffer.alloc(8) }, { expires: new Date(Date.now() - 1000) },
+      { expires: new Date(Date.now() + 40 * 24 * 3600 * 1000) }, { subject: "s".repeat(501) }];
+    for (const over of bad) {
+      await expect(signIn(profile(over))).rejects.toMatchObject({ code: "22023" });
+      await expect(createAccount(profile(over))).rejects.toMatchObject({ code: "22023" });
+    }
+    await expect(link(newTokenHash(), profile({ provider: "facebook" }))).rejects.toMatchObject({ code: "22023" });
+    await expect(unlink(newTokenHash(), "facebook")).rejects.toMatchObject({ code: "22023" });
+  });
+
+  it("is executable only by spark_auth", async () => {
+    const names = ["auth_oauth_sign_in", "auth_oauth_create_account", "auth_oauth_link", "auth_oauth_unlink", "auth_list_identities", "auth_has_password"];
+    const reach = async (role: string) => (await owner.query(`SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+      WHERE n.nspname=$1 AND p.proname = ANY($2::text[]) AND has_function_privilege($3,p.oid,'EXECUTE') ORDER BY p.proname`, [namespace, names, role])).rows.map((row) => row.proname as string);
+    expect(await reach("spark_auth")).toEqual([...names].sort());
+    expect(await reach("spark_app")).toEqual([]);
+    expect(await reach("spark_worker")).toEqual([]);
+    const p = profile();
+    await expect(runtime.query(`SELECT * FROM ${fn("auth_oauth_sign_in")}($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, args(p))).rejects.toMatchObject({ code: "42501" });
+    await expect(runtime.query(`SELECT * FROM ${fn("auth_oauth_create_account")}($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, args(p))).rejects.toMatchObject({ code: "42501" });
+    await expect(runtime.query(`SELECT ${fn("auth_oauth_link")}($1,$2,$3,$4,$5,$6)`, [newTokenHash(), p.provider, p.issuer, p.subject, p.email, true])).rejects.toMatchObject({ code: "42501" });
+    await expect(runtime.query(`SELECT ${fn("auth_oauth_unlink")}($1,$2)`, [newTokenHash(), "google"])).rejects.toMatchObject({ code: "42501" });
+    await expect(runtime.query(`SELECT * FROM ${fn("auth_list_identities")}($1)`, [newTokenHash()])).rejects.toMatchObject({ code: "42501" });
+    await expect(runtime.query(`SELECT ${fn("auth_has_password")}($1)`, [newTokenHash()])).rejects.toMatchObject({ code: "42501" });
+    await expect(workerRuntime.query(`SELECT * FROM ${fn("auth_oauth_sign_in")}($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, args(p))).rejects.toMatchObject({ code: "42501" });
+    await expect(workerRuntime.query(`SELECT ${fn("auth_oauth_unlink")}($1,$2)`, [newTokenHash(), "google"])).rejects.toMatchObject({ code: "42501" });
+    await expect(authRuntime.query(`SELECT 1 FROM ${identities} LIMIT 1`)).rejects.toMatchObject({ code: "42501" });
   });
 });
