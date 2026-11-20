@@ -48,7 +48,7 @@ The backend build has two entrypoints: `pnpm --filter @spark/backend start` (pub
 
 The background worker (`pnpm --filter @spark/backend start:worker`) serves no HTTP traffic. It requires `WORKER_DATABASE_URL` (`spark_worker`), `DATABASE_SSL=true`, `SMTP_URL` (`smtps://`, or `smtp://` which must upgrade with STARTTLS: the worker sets nodemailer `requireTLS` in production and rejects query options in the URL), `EMAIL_FROM` and an HTTPS `APP_BASE_URL` for email links, and refuses to start if `DATABASE_URL`, `AUTH_DATABASE_URL` or `MIGRATION_DATABASE_URL` is set. Delivery is at least once: failed sends retry with exponential backoff (2^attempts minutes, at most six hours) and are dead-lettered after eight attempts (`processed_at` set, `last_error_code` kept).
 
-In production the API process also requires `APP_BASE_URL` (it builds the redirect for a rate-limited OAuth sign-in) and refuses to start without it; the auth process needs `APP_BASE_URL` together with `API_BASE_URL`.
+In production the API process also requires `APP_BASE_URL` (it builds the redirect for a rate-limited OAuth sign-in) and refuses to start without it; the auth process needs `APP_BASE_URL`. `API_BASE_URL` is optional and defaults to `APP_BASE_URL`, so the OAuth callback returns through the app's `/api` rewrite; set it only when the browser reaches `/api` on a different origin.
 
 Every API instance must be listed in `AUTH_TRUSTED_PROXIES`; an unlisted instance makes all its users share one rate-limit bucket. Allow only the API to reach the auth port.
 
