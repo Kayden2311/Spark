@@ -54,12 +54,15 @@ Each story uses: **As a** actor, **I want** goal, **so that** benefit. Acceptanc
 
 - **Actor**: Visitor
 - **Priority**: Should
-- **Status**: Mockup (OAuth buttons on `/login`; no verified backend flow)
+- **Status**: Implemented (`/login`, `/signup`, `/signup/oauth`, `GET /api/v1/auth/oauth/{provider}/start` and `/callback`, `GET` and `POST /api/v1/auth/oauth/signup`; Google and GitHub with PKCE; a dev-only mock provider stands in when `OAUTH_MOCK` is set)
 - **Story**: As a Visitor, I want to sign in with GitHub or Google so that I do not manage another password.
 - **Acceptance criteria**:
   - Given a provider account whose verified email matches an existing user, when I complete OAuth, then I am signed in to that user.
   - Given a provider account with no match, when I complete OAuth, then an account is created only after I confirm the profile.
   - Given a cancelled or failed provider flow, when I return to Spark, then I see a safe error and remain signed out.
+  - Given `/login` or `/signup`, then a button appears only for each provider the server has enabled; each is a normal link to the start URL carrying a validated on-site `returnTo`, and an unknown error code shows generic copy instead of the code.
+  - Given a provider account with no match, when I confirm on `/signup/oauth`, then I see the provider, its email with a "Verified" or "Not verified" badge and an editable display name; the email field appears only when the provider shared none. A verified email goes to `/workspace`, an unverified one to `/verify-email`, and an expired sign-up returns to `/signup` with "Your sign-up session expired. Start again."
+  - Given an existing account that has not verified its email and a provider account with the same email, then nothing is linked and I am told to sign in with my password and connect the provider in Account settings.
 
 ### US-A3: View my session and sign out
 
@@ -133,7 +136,21 @@ Each story uses: **As a** actor, **I want** goal, **so that** benefit. Acceptanc
   - Given I open Account settings, then I see each active session with its device (for example "Chrome on Windows"), when it was last active and a "This device" tag on the current one.
   - Given another device, when I choose its "Sign out", then that session is revoked and its next request answers `401`.
   - Given other devices, when I choose "Sign out all other devices", then all of them are revoked and I see how many; this device stays signed in.
-  - Given Account settings, then a "Connected accounts" card reserves the place for Google and GitHub sign-in (US-A2).
+  - Given Account settings, then a "Connected accounts" card lists the sign-in providers (see US-A9).
+
+### US-A9: Connect and disconnect sign-in providers
+
+- **Actor**: User
+- **Priority**: Should
+- **Status**: Implemented (`/settings/account`, `GET /api/v1/auth/identities`, `DELETE /api/v1/auth/identities/{provider}`, `GET /api/v1/auth/oauth/{provider}/start?intent=link`)
+- **Story**: As a User, I want to connect Google or GitHub to my account and disconnect them later so that I choose how I sign in without losing access.
+- **Acceptance criteria**:
+  - Given Account settings, then the Connected accounts card shows one row per enabled provider with its email and when it was last used, and "Connect" or "Disconnect".
+  - Given a provider I have not connected, when I choose "Connect", then I sign in at the provider and return to Account settings with "<Provider> connected."; the address bar is cleaned afterwards.
+  - Given a provider already connected to my account, or to another Spark user, or an unverified Spark email, then I return to Account settings with a clear message and nothing changes.
+  - Given a connected provider and another way to sign in, when I choose "Disconnect", then it is removed ("<Provider> disconnected."), other sessions started through it end and this device stays signed in.
+  - Given the provider is my only way to sign in, when I choose "Disconnect", then it stays connected and I see "Set a password first, then disconnect."
+  - Given an account without a password, then the Password card is titled "Set a password" and asks for no current password.
 
 ## Epic B: Community discovery (US-01)
 
@@ -643,7 +660,7 @@ Mentor matching, file uploads, rich realtime collaboration, AI summaries, and bi
 | US-05 | US-E4 to US-E15 | Journey 3 |
 | US-06 | US-F1 to US-F5 | Journey 3 |
 | US-07 | US-G1, US-G2, US-G3 | Journey 4 |
-| Auth and governance | US-A1 to US-A8, US-H1 to US-H4, US-I1 | Journeys 5 and 6 |
+| Auth and governance | US-A1 to US-A9, US-H1 to US-H4, US-I1 | Journeys 5 and 6 |
 
 ## Definition of done
 

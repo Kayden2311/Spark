@@ -1422,6 +1422,7 @@ a.wsTimelineUnphased:focus-visible { outline: none; box-shadow: var(--sp-ring); 
 .accountSessions li:first-child { border-top: 0; }
 .accountSessionText { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .6rem; min-width: 0; font-size: var(--sp-t14); }
 .accountSessionText .wsFieldHint { flex-basis: 100%; margin: 0; }
+.accountLink { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 .accountTag { padding: 1px 8px; border-radius: var(--sp-r1); color: var(--sp-accent-ink); font-size: var(--sp-t12); font-weight: 600; background: var(--sp-accent-soft); }
 @media (max-width: 640px) {
   .accountSessions li { flex-wrap: wrap; }

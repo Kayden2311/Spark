@@ -137,11 +137,11 @@ describe("account settings: sessions", () => {
     expect(screen.getByText("Chrome on Windows")).toBeInTheDocument();
   });
 
-  it("keeps a placeholder for connected accounts", async () => {
+  it("shows the connected accounts card (details in account-connected.test.tsx)", async () => {
     mockApi(base);
     render(<AccountSettingsPage />);
     const card = await screen.findByRole("region", { name: "Connected accounts" });
-    expect(card).toHaveTextContent("Google and GitHub sign-in will appear here.");
+    expect(card).toHaveTextContent("Sign in with Google or GitHub instead of a password.");
   });
 });
 

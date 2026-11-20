@@ -22,6 +22,16 @@ The backend runs as three processes from one build (see [database schema: runtim
 - [ ] **Put a TLS terminator in front of the auth process if it runs on another host.** The auth process listens on plain HTTP, and the API refuses a non-HTTPS `AUTH_SERVICE_URL` unless it points at loopback. The terminator must preserve the `X-Forwarded-For` header the API sends.
 - [ ] **List the API hosts, and the terminator, in `AUTH_TRUSTED_PROXIES`.** The auth process uses this list to read the real client IP for sign-in rate limits. If an API host or the terminator is left out, all of its users share a single sign-in rate limit.
 
+## OAuth sign-in (Google and GitHub)
+
+- [ ] **Create one OAuth app per provider and per environment** (Google Cloud Console: OAuth client of type Web; GitHub: Settings, Developer settings, OAuth Apps). Register the redirect URI exactly as `${API_BASE_URL}/api/v1/auth/oauth/<provider>/callback`, for example `https://api.example.com/api/v1/auth/oauth/google/callback` and `.../github/callback`. Staging and production use separate apps and separate secrets.
+- [ ] **Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` on the auth process only.** The API and worker never hold them. A provider with no credentials is disabled and its button is hidden.
+- [ ] **Set `APP_BASE_URL` and `API_BASE_URL` on the auth process** (redirect targets and redirect URIs are built from these, never from request headers), and `APP_BASE_URL` on the API process.
+- [ ] **Leave `OAUTH_MOCK` unset.** It enables a fake provider for development and tests; the auth process refuses to start with it in production, and the mock routes are not registered.
+- [ ] **Serve the web app and the API from the same site** (for example `app.example.com` and `api.example.com`) so the session cookie set on the OAuth callback reaches the app.
+- [ ] **Use Redis 6.2 or later.** OAuth state and pending sign-ups are read and deleted with `GETDEL`.
+- [ ] Verify after deploying: each provider button starts the provider consent screen, a new person lands on `/signup/oauth` and then in the app, a person with a password account can connect and disconnect a provider in Account settings, and the last sign-in method cannot be disconnected.
+
 ## Worker process
 
 - [ ] **Keep `WORKER_DATABASE_URL` in the worker's secrets only.** The API and auth processes refuse to start in production when it is set, and the worker refuses `DATABASE_URL`, `AUTH_DATABASE_URL` and `MIGRATION_DATABASE_URL`. `spark_worker` can claim and settle outbox events and issue invitation tokens, so treat it like any other database secret.

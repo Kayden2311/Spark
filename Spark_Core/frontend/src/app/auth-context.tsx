@@ -41,9 +41,15 @@ export interface AuthContextType {
   login: (email: string, password: string) => Promise<{ success: boolean; error?: string; user?: AuthUser; platformRoles?: string[] }>;
   /** `invitationToken` is sent only when the sign-up comes from an emailed workspace invitation (it proves the inbox). */
   signup: (displayName: string, email: string, password: string, invitationToken?: string) => Promise<{ success: boolean; error?: string; user?: AuthUser }>;
+  /** Confirms a pending Google or GitHub sign-up. `email` is sent only when the provider shared none. */
+  oauthSignup: (displayName: string, email?: string) => Promise<OAuthSignupResult>;
   logout: () => Promise<void>;
   refreshSession: () => Promise<void>;
 }
+
+export type OAuthSignupResult =
+  | { success: true; user: AuthUser }
+  | { success: false; status: number; code: string; error: string };
 
 /**
  * Sessions list every membership in `workspaces`. Sign-up answers `workspace: null, workspaces: []` because a
@@ -241,6 +247,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const oauthSignup = async (displayName: string, email?: string): Promise<OAuthSignupResult> => {
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/auth/oauth/signup`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json", Accept: "application/json, application/problem+json" },
+        body: JSON.stringify(email === undefined ? { displayName } : { displayName, email }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        // Same state as a password sign-up: a new account has no workspace and no platform roles yet.
+        setUser(data.user);
+        setWorkspaces(readWorkspaces(data));
+        setPlatformRoles([]);
+        return { success: true, user: data.user };
+      }
+      const errData = await res.json().catch(() => ({}));
+      return {
+        success: false,
+        status: res.status,
+        code: typeof errData.code === "string" ? errData.code : "",
+        error: errData.detail || errData.title || "Sign up failed. Please check your details.",
+      };
+    } catch {
+      return { success: false, status: 0, code: "network_error", error: "Unable to connect to authentication server. Please try again." };
+    }
+  };
+
   const logout = async () => {
     setIsLoading(true);
     try {
@@ -268,6 +302,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isLoading,
         login,
         signup,
+        oauthSignup,
         logout,
         refreshSession,
       }}
