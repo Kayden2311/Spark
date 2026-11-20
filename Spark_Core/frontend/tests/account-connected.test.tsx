@@ -132,6 +132,7 @@ describe("connected accounts banner", () => {
     ["identity_in_use", "That account is already connected to another Spark user."],
     ["email_unverified", "Verify your email before connecting a sign-in provider."],
     ["cancelled", "Sign-in was cancelled."],
+    ["state_invalid", "That connection attempt expired or was started from another session. Try again."],
   ])("shows the copy for oauth_error=%s", async (code, message) => {
     query = new URLSearchParams({ oauth_error: code });
     mockApi({ ...base, "GET /api/v1/auth/identities": json({ hasPassword: true, items: [] }) });

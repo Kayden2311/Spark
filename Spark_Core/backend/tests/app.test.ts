@@ -175,16 +175,18 @@ describe("Spark API", () => {
     expect(() => loadAuthConfig({ ...base, GOOGLE_CLIENT_ID: "gid" })).toThrow("GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET");
     expect(() => loadAuthConfig({ ...base, GITHUB_CLIENT_SECRET: "x" })).toThrow("GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET");
     expect(() => loadAuthConfig({ ...base, OAUTH_MOCK: "1" })).toThrow("OAUTH_MOCK");
-    expect(() => loadAuthConfig({ ...base, API_BASE_URL: undefined })).toThrow("API_BASE_URL");
+    // API_BASE_URL is optional: without it the OAuth callback goes through the app origin.
+    expect(loadAuthConfig({ ...base, API_BASE_URL: undefined }).apiBaseUrl).toBe("https://spark.example");
     expect(() => loadAuthConfig({ ...base, API_BASE_URL: "http://api.spark.example" })).toThrow("API_BASE_URL must use HTTPS");
     expect(() => loadAuthConfig({ ...base, API_BASE_URL: "https://api.spark.example/x?y=1" })).toThrow("API_BASE_URL");
     expect(() => loadAuthConfig({ ...base, APP_BASE_URL: undefined })).toThrow("APP_BASE_URL");
 
     expect(loadAuthConfig({ NODE_ENV: "test" })).toMatchObject({
       appBaseUrl: "http://localhost:3000",
-      apiBaseUrl: "http://localhost:4000",
+      apiBaseUrl: "http://localhost:3000",
       oauthMock: false,
     });
+    expect(loadAuthConfig({ NODE_ENV: "test", APP_BASE_URL: "http://localhost:3100" }).apiBaseUrl).toBe("http://localhost:3100");
     expect(loadAuthConfig({ NODE_ENV: "test", OAUTH_MOCK: "1" }).oauthMock).toBe(true);
     expect(loadAuthConfig({ NODE_ENV: "test", OAUTH_MOCK: "0" }).oauthMock).toBe(false);
     // Whitespace-only provider values count as unset; real values are trimmed.

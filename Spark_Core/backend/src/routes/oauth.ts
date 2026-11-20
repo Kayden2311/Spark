@@ -17,7 +17,6 @@ import {
   createPendingSignup,
   discardOAuthState,
   readPendingSignup,
-  recordSignupAttempt,
   safeReturnTo,
 } from "../modules/oauth/state.js";
 import {
@@ -66,11 +65,10 @@ const SETTINGS_FAILURES: ReadonlySet<OAuthFailureCode> = new Set([
   "identity_in_use",
   "provider_already_linked",
   "email_unverified",
+  "state_invalid",
 ]);
 
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
-/** Typed-email attempts a pending signup allows before it is burned. */
-const MAX_EMAIL_ATTEMPTS = 3;
 const PRINCIPAL_COLUMNS = "user_id, display_name, avatar_url, email, platform_roles, workspaces, email_verified";
 
 export function isProviderId(value: unknown): value is OAuthProviderId {
@@ -130,22 +128,20 @@ export function registerOAuthRoutes(app: FastifyInstance, options: OAuthRoutesOp
     { config: oauthRouteConfig("GET", OAUTH_START_PATH) },
     async (request: FastifyRequest<{ Params: { provider: string }; Querystring: { intent?: unknown; returnTo?: unknown } }>, reply) => {
       noStore(reply);
+      // A top-level navigation: every refusal ends on a page of the web app, never on raw JSON.
+      const requested = request.query.intent ?? "signin";
+      const intent = requested === "link" ? "link" : "signin";
       const provider = isProviderId(request.params.provider) ? providers.get(request.params.provider) : undefined;
-      if (!provider) {
-        return problem(request, reply, 404, "Not Found", "provider_not_enabled", "This sign-in provider is not available.");
-      }
-      const intent = request.query.intent ?? "signin";
-      if (intent !== "signin" && intent !== "link") {
-        return problem(request, reply, 400, "Bad Request", "invalid_intent", "The intent must be signin or link.");
-      }
+      if (!provider || (requested !== "signin" && requested !== "link")) return fail(reply, "provider_error", intent);
 
       let linkSessionHash: string | undefined;
       if (intent === "link") {
         const hash = readSessionTokenHash(request.headers.cookie);
-        if (!hash) return problem(request, reply, 401, "Unauthorized", "unauthenticated", "No active session.");
+        // Without a live session there is no settings page to return to: sign in first.
+        if (!hash) return fail(reply, "state_invalid");
         if (!(await loadSessionPrincipal(pool, hash))) {
           clearSessionCookie(reply);
-          return problem(request, reply, 401, "Unauthorized", "session_expired", "Session has expired or was revoked.");
+          return fail(reply, "state_invalid");
         }
         linkSessionHash = hash.toString("hex");
       }
@@ -245,7 +241,9 @@ export function registerOAuthRoutes(app: FastifyInstance, options: OAuthRoutesOp
         return redirect(reply, appUrl(returnTo));
       }
       case "needs_signup": {
-        const token = await createPendingSignup(redis, profile);
+        // An account is only created from an address the provider verified; an unverified or missing one could be anyone's.
+        if (profile.email === null || !profile.emailVerified) return fail(reply, "email_unverified");
+        const token = await createPendingSignup(redis, profile, returnTo);
         clearOAuthCookie(reply, OAUTH_STATE_COOKIE);
         setOAuthCookie(reply, OAUTH_SIGNUP_COOKIE, token);
         return redirect(reply, appUrl("/signup/oauth"));
@@ -289,8 +287,9 @@ export function registerOAuthRoutes(app: FastifyInstance, options: OAuthRoutesOp
     noStore(reply);
     const token = parseCookies(request.headers.cookie)[OAUTH_SIGNUP_COOKIE];
     const pending = token ? await readPendingSignup(redis, token) : null;
-    if (!pending) return signupExpired(request, reply);
-    return { provider: pending.provider, email: pending.email, emailVerified: pending.emailVerified, displayName: pending.displayName, avatarUrl: pending.avatarUrl };
+    // Defensive: the callback never stores a profile without a verified email.
+    if (!pending || pending.email === null || !pending.emailVerified) return signupExpired(request, reply);
+    return { provider: pending.provider, email: pending.email, emailVerified: true, displayName: pending.displayName, avatarUrl: pending.avatarUrl, returnTo: pending.returnTo };
   });
 
   // POST /api/v1/auth/oauth/signup
@@ -303,49 +302,24 @@ export function registerOAuthRoutes(app: FastifyInstance, options: OAuthRoutesOp
           type: "object",
           required: ["displayName"],
           // Fastify strips unknown keys instead of failing; propertyNames makes them a 400.
-          propertyNames: { enum: ["displayName", "email"] },
+          propertyNames: { enum: ["displayName"] },
           properties: {
             // Length is checked after trimming (below); the schema only bounds the raw size.
             displayName: { type: "string", minLength: 1, maxLength: 1000 },
-            email: { type: "string", maxLength: 320 },
           },
           additionalProperties: false,
         },
       },
     },
-    async (request: FastifyRequest<{ Body: { displayName: string; email?: string } }>, reply) => {
+    async (request: FastifyRequest<{ Body: { displayName: string } }>, reply) => {
       noStore(reply);
       const token = parseCookies(request.headers.cookie)[OAUTH_SIGNUP_COOKIE];
       const pending = token ? await readPendingSignup(redis, token) : null;
-      if (!token || !pending) return signupExpired(request, reply);
+      if (!token || !pending || pending.email === null || !pending.emailVerified) return signupExpired(request, reply);
 
       const displayName = request.body.displayName.trim();
       if (!displayName || displayName.length > 100) {
         return problem(request, reply, 400, "Bad Request", "invalid_display_name", "Display name must be between 1 and 100 characters.");
-      }
-
-      // The typed email is only for providers that gave none, and is never trusted as verified.
-      const typed = request.body.email;
-      let email = pending.email;
-      let emailVerified = pending.emailVerified;
-      if (pending.email !== null) {
-        if (typed !== undefined) return problem(request, reply, 400, "Bad Request", "email_not_allowed", "The email address comes from your sign-in provider.");
-      } else {
-        if (typed === undefined) return problem(request, reply, 400, "Bad Request", "email_required", "Enter an email address to finish signing up.");
-        email = cleanEmail(typed);
-        if (email === null) return problem(request, reply, 400, "Bad Request", "invalid_email", "Enter a valid email address.");
-        emailVerified = false;
-      }
-
-      // Typed addresses are guessable. Counting before the create call keeps parallel bursts within the cap; an
-      // attempt past it finds the pending signup burned. A successful create consumes the pending signup anyway.
-      let typedAttempt = 0;
-      if (pending.email === null) {
-        typedAttempt = await recordSignupAttempt(redis, token);
-        if (typedAttempt > MAX_EMAIL_ATTEMPTS) {
-          await consumePendingSignup(redis, token);
-          return signupExpired(request, reply);
-        }
       }
 
       const session = newSessionToken();
@@ -354,7 +328,7 @@ export function registerOAuthRoutes(app: FastifyInstance, options: OAuthRoutesOp
       try {
         row = (await pool.query<SignInRow>(
           `SELECT outcome, ${PRINCIPAL_COLUMNS} FROM spark.auth_oauth_create_account($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-          [pending.provider, pending.issuer, pending.subject, email, emailVerified, displayName, pending.avatarUrl, session.tokenHash, session.expiresAt, typeof userAgent === "string" ? userAgent : null],
+          [pending.provider, pending.issuer, pending.subject, pending.email, pending.emailVerified, displayName, pending.avatarUrl, session.tokenHash, session.expiresAt, typeof userAgent === "string" ? userAgent : null],
         )).rows[0];
       } catch (error) {
         if (isInvalidParameter(error)) return problem(request, reply, 400, "Bad Request", "invalid_input", invalidInputDetail(error, new Set()));
@@ -384,18 +358,13 @@ export function registerOAuthRoutes(app: FastifyInstance, options: OAuthRoutesOp
           return reply.code(201).send(principalBody(principal));
         }
         case "email_in_use":
-          // A typed address is the person's own to change, so the pending signup stays; a provider address is final.
-          if (pending.email === null) {
-            // The attempt was counted before the create call; the last allowed one burns the pending signup.
-            if (typedAttempt >= MAX_EMAIL_ATTEMPTS) {
-              await consumePendingSignup(redis, token);
-              clearOAuthCookie(reply, OAUTH_SIGNUP_COOKIE);
-            }
-            return problem(request, reply, 409, "Conflict", "email_in_use", "An account with this email address already exists.");
-          }
           await consumePendingSignup(redis, token);
           clearOAuthCookie(reply, OAUTH_SIGNUP_COOKIE);
-          return problem(request, reply, 409, "Conflict", "link_from_settings", "An account with this email already exists. Sign in to it and connect this provider from Settings.");
+          return problem(request, reply, 409, "Conflict", "link_from_settings", "An account with this email already exists. Sign in to it, then connect this provider in Account settings.");
+        case "email_unverified":
+          await consumePendingSignup(redis, token);
+          clearOAuthCookie(reply, OAUTH_SIGNUP_COOKIE);
+          return problem(request, reply, 409, "Conflict", "email_unverified", "Your email with that provider is not verified. Verify it there, then try again.");
         case "identity_in_use":
           await consumePendingSignup(redis, token);
           clearOAuthCookie(reply, OAUTH_SIGNUP_COOKIE);

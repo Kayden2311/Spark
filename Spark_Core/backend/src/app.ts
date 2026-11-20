@@ -253,7 +253,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   // The mock provider's form exists (and is exempt from the origin guard) only outside production.
   const mockRoutes = process.env.NODE_ENV !== "production";
   registerOriginGuard(app, config.corsOrigins, { mockRoutes });
-  registerAuthProxyRoutes(app, { authServiceUrl: config.authServiceUrl, fetchImpl: options.fetchImpl, mockRoutes });
+  registerAuthProxyRoutes(app, { authServiceUrl: config.authServiceUrl, appBaseUrl: config.appBaseUrl, fetchImpl: options.fetchImpl, mockRoutes });
   if (options.pool) {
     registerAuthRoutes(app, { pool: options.pool });
     registerAdminRoutes(app, { pool: options.pool, redis: options.redis, metrics });

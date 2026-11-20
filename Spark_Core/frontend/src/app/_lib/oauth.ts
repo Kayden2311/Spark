@@ -67,8 +67,8 @@ const SIGN_IN_ERRORS: Record<string, string> = {
   cancelled: "Sign-in was cancelled.",
   state_invalid: "That sign-in link expired or was already used. Try again.",
   provider_error: "The provider could not complete sign-in. Try again in a moment.",
-  email_unverified: "The provider has not verified your email address. Verify it there, then try again.",
-  link_from_settings: "An account with this email exists. Sign in with your password, then connect it in Account settings.",
+  email_unverified: "Your email with that provider isn't verified. Verify it there (on GitHub, add a verified primary email), then try again — or sign up with email and password.",
+  link_from_settings: "An account with this email already exists. Sign in to it, then connect this provider in Account settings.",
   account_suspended: "This account is suspended. Contact support if you think this is a mistake.",
   identity_in_use: "That account is already connected to another Spark user.",
   rate_limited: "Too many attempts. Wait a few minutes and try again.",
@@ -81,6 +81,7 @@ const LINK_ERRORS: Record<string, string> = {
   identity_in_use: SIGN_IN_ERRORS.identity_in_use,
   provider_already_linked: "That provider is already connected to your account.",
   email_unverified: "Verify your email before connecting a sign-in provider.",
+  state_invalid: "That connection attempt expired or was started from another session. Try again.",
 };
 
 function lookup(table: Record<string, string>, code: string | null): string | null {

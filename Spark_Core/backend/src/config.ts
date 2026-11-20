@@ -224,6 +224,10 @@ export function loadAuthConfig(env: NodeJS.ProcessEnv = process.env): AuthConfig
   const google = oauthClient(env, "GOOGLE");
   const github = oauthClient(env, "GITHUB");
   const oauthMock = env.OAUTH_MOCK === "1";
+  const appUrl = appBaseUrl(required(env, "APP_BASE_URL", production ? "" : "http://localhost:3000"), production);
+  // The provider redirects the browser to `${apiBaseUrl}/api/v1/auth/oauth/<provider>/callback`. The flow cookies are set on
+  // the app origin (start goes through its /api rewrite), so the callback must come back to that origin too: the default.
+  const apiUrl = env.API_BASE_URL?.trim() ? baseUrl(env.API_BASE_URL.trim(), production, "API_BASE_URL") : appUrl;
   if (production && oauthMock) throw new Error("OAUTH_MOCK must not be enabled in production");
 
   return {
@@ -241,8 +245,8 @@ export function loadAuthConfig(env: NodeJS.ProcessEnv = process.env): AuthConfig
     githubClientId: github.id,
     githubClientSecret: github.secret,
     oauthMock,
-    appBaseUrl: appBaseUrl(required(env, "APP_BASE_URL", production ? "" : "http://localhost:3000"), production),
-    apiBaseUrl: baseUrl(required(env, "API_BASE_URL", production ? "" : "http://localhost:4000"), production, "API_BASE_URL"),
+    appBaseUrl: appUrl,
+    apiBaseUrl: apiUrl,
   };
 }
 

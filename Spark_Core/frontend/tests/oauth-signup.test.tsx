@@ -18,7 +18,7 @@ vi.mock("../src/app/hero-particles", () => ({ HeroParticles: () => null }));
 
 import OAuthSignupPage from "../src/app/signup/oauth/page";
 
-const pending = { provider: "github", email: "dana@example.com", emailVerified: true, displayName: "Dana Lee", avatarUrl: "https://avatars.example/dana.png" };
+const pending = { provider: "github", email: "dana@example.com", emailVerified: true, displayName: "Dana Lee", avatarUrl: "https://avatars.example/dana.png", returnTo: "/workspace" };
 const GET = "GET /api/v1/auth/oauth/signup";
 
 beforeEach(() => {
@@ -48,29 +48,31 @@ describe("confirm OAuth sign-up", () => {
     await userEvent.type(name, "Dana L.");
     await userEvent.click(screen.getByRole("button", { name: "Create account" }));
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/workspace"));
-    expect(oauthSignup).toHaveBeenCalledWith("Dana L.", undefined);
+    expect(oauthSignup).toHaveBeenCalledWith("Dana L.");
   });
 
-  it("routes an unverified account to /verify-email", async () => {
-    mockApi({ [GET]: json({ ...pending, emailVerified: false }) });
+  it("continues to the stored returnTo, such as an invitation, after sign-up", async () => {
+    mockApi({ [GET]: json({ ...pending, returnTo: "/invitations/accept?token=abc" }) });
+    oauthSignup.mockResolvedValue({ success: true, user: { id: "u1", emailVerified: true } });
+    render(<OAuthSignupPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Create account" }));
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/invitations/accept?token=abc"));
+  });
+
+  it("falls back to the workspace when the stored returnTo is not a path on this site", async () => {
+    mockApi({ [GET]: json({ ...pending, returnTo: "//evil.example" }) });
+    oauthSignup.mockResolvedValue({ success: true, user: { id: "u1", emailVerified: true } });
+    render(<OAuthSignupPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Create account" }));
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/workspace"));
+  });
+
+  it("still routes to /verify-email when the new account turns out unverified (defensive)", async () => {
+    mockApi({ [GET]: json(pending) });
     oauthSignup.mockResolvedValue({ success: true, user: { id: "u1", emailVerified: false } });
     render(<OAuthSignupPage />);
-    expect(await screen.findByText("Not verified")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Create account" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Create account" }));
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/verify-email"));
-  });
-
-  it("asks for an email only when the provider gave none, and sends it", async () => {
-    mockApi({ [GET]: json({ ...pending, email: null, emailVerified: false }) });
-    oauthSignup.mockResolvedValue({ success: true, user: { id: "u1", emailVerified: false } });
-    render(<OAuthSignupPage />);
-    const email = await screen.findByLabelText("Email");
-    await userEvent.click(screen.getByRole("button", { name: "Create account" }));
-    expect(oauthSignup).not.toHaveBeenCalled();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Enter your email address.");
-    await userEvent.type(email, "dana@work.example");
-    await userEvent.click(screen.getByRole("button", { name: "Create account" }));
-    await waitFor(() => expect(oauthSignup).toHaveBeenCalledWith("Dana Lee", "dana@work.example"));
   });
 
   it("requires a display name", async () => {
@@ -97,15 +99,27 @@ describe("confirm OAuth sign-up", () => {
   });
 
   it.each([
-    ["email_in_use", "That email already belongs to an account. Use a different email, or sign in and connect this provider."],
-    ["link_from_settings", "An account with this email exists. Sign in with your password, then connect it in Account settings."],
+    ["link_from_settings", "An account with this email already exists. Sign in to it, then connect this provider in Account settings."],
     ["identity_in_use", "That account is already connected to another Spark user."],
-  ])("shows an inline message for 409 %s", async (code, message) => {
+    ["email_unverified", "Your email with that provider isn't verified."],
+  ])("hides the form and shows the message with a link to sign in after a 409 %s", async (code, message) => {
     mockApi({ [GET]: json(pending) });
     oauthSignup.mockResolvedValue({ success: false, status: 409, code, error: "x" });
     render(<OAuthSignupPage />);
     await userEvent.click(await screen.findByRole("button", { name: "Create account" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(screen.queryByRole("button", { name: "Create account" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Display name")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Go to sign in" })).toHaveAttribute("href", "/login");
     expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it("keeps the form after a rate-limit answer", async () => {
+    mockApi({ [GET]: json(pending) });
+    oauthSignup.mockResolvedValue({ success: false, status: 429, code: "", error: "x" });
+    render(<OAuthSignupPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Create account" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Too many attempts.");
+    expect(screen.getByRole("button", { name: "Create account" })).toBeInTheDocument();
   });
 });

@@ -6,6 +6,9 @@ const TTL_SECONDS = 600;
 const HEX64 = /^[0-9a-f]{64}$/u;
 const DEFAULT_RETURN_TO = "/workspace";
 
+/** A verified-provider profile waiting for the person to confirm sign-up, with the path to continue to afterwards. */
+export type PendingSignup = NormalizedProfile & { readonly returnTo: string };
+
 export interface OAuthStateData {
   readonly provider: OAuthProviderId;
   readonly codeVerifier: string;
@@ -15,7 +18,7 @@ export interface OAuthStateData {
 }
 
 /** The only Redis commands these stores use, so tests can inject a small fake. */
-type OAuthRedis = Pick<Redis, "set" | "get" | "getdel" | "del" | "multi">;
+type OAuthRedis = Pick<Redis, "set" | "get" | "getdel">;
 
 function sha256Hex(value: string): string {
   return createHash("sha256").update(value).digest("hex");
@@ -32,7 +35,6 @@ function parseJson(raw: string | null): unknown {
 
 const stateKey = (hash: string) => `oauth:state:${hash}`;
 const signupKey = (hash: string) => `oauth:signup:${hash}`;
-const signupAttemptsKey = (hash: string) => `oauth:signup-attempts:${hash}`;
 
 function isStateData(value: unknown): value is OAuthStateData {
   if (typeof value !== "object" || value === null) return false;
@@ -96,38 +98,27 @@ export async function consumeOAuthState(
   return data.provider === expectedProvider ? data : null;
 }
 
-/** Keeps a verified-provider profile while the person confirms signup (ten minutes). Returns the cookie token. */
-export async function createPendingSignup(redis: OAuthRedis, profile: NormalizedProfile): Promise<string> {
+/** Keeps a verified-provider profile and its returnTo while the person confirms signup (ten minutes). Returns the cookie token. */
+export async function createPendingSignup(redis: OAuthRedis, profile: NormalizedProfile, returnTo: string = DEFAULT_RETURN_TO): Promise<string> {
   const token = randomBytes(32).toString("hex");
-  await redis.set(signupKey(sha256Hex(token)), JSON.stringify(profile), "EX", TTL_SECONDS);
+  await redis.set(signupKey(sha256Hex(token)), JSON.stringify({ ...profile, returnTo: safeReturnTo(returnTo) }), "EX", TTL_SECONDS);
   return token;
 }
 
-export async function readPendingSignup(redis: OAuthRedis, token: string): Promise<NormalizedProfile | null> {
-  if (!HEX64.test(token)) return null;
-  const profile = parseJson(await redis.get(signupKey(sha256Hex(token))));
-  return isProfile(profile) ? profile : null;
+/** The stored record, with returnTo re-validated on the way out (a record without one continues to the default). */
+function toPendingSignup(value: unknown): PendingSignup | null {
+  if (!isProfile(value)) return null;
+  return { ...value, returnTo: safeReturnTo((value as unknown as { returnTo?: unknown }).returnTo) };
 }
 
-/**
- * Counts one typed-email attempt against a pending signup (sibling key, same ten-minute TTL) and returns the number
- * so far. Increment and TTL happen in one transaction, so the counter cannot outlive its TTL; callers count before
- * they act, so parallel requests cannot exceed the cap.
- */
-export async function recordSignupAttempt(redis: OAuthRedis, token: string): Promise<number> {
-  const key = signupAttemptsKey(sha256Hex(token));
-  const results = await redis.multi().incr(key).expire(key, TTL_SECONDS, "NX").exec();
-  const count = results?.[0]?.[1];
-  if (typeof count !== "number") throw new Error("Could not count the signup attempt");
-  return count;
+export async function readPendingSignup(redis: OAuthRedis, token: string): Promise<PendingSignup | null> {
+  if (!HEX64.test(token)) return null;
+  return toPendingSignup(parseJson(await redis.get(signupKey(sha256Hex(token)))));
 }
 
-export async function consumePendingSignup(redis: OAuthRedis, token: string): Promise<NormalizedProfile | null> {
+export async function consumePendingSignup(redis: OAuthRedis, token: string): Promise<PendingSignup | null> {
   if (!HEX64.test(token)) return null;
-  const hash = sha256Hex(token);
-  const profile = parseJson(await redis.getdel(signupKey(hash)));
-  await redis.del(signupAttemptsKey(hash));
-  return isProfile(profile) ? profile : null;
+  return toPendingSignup(parseJson(await redis.getdel(signupKey(sha256Hex(token)))));
 }
 
 /** Returns `raw` only when it is a path on this site (no scheme, host, backslash or control character); else `/workspace`. */

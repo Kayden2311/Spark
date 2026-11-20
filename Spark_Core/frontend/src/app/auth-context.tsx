@@ -42,7 +42,7 @@ export interface AuthContextType {
   /** `invitationToken` is sent only when the sign-up comes from an emailed workspace invitation (it proves the inbox). */
   signup: (displayName: string, email: string, password: string, invitationToken?: string) => Promise<{ success: boolean; error?: string; user?: AuthUser }>;
   /** Confirms a pending Google or GitHub sign-up. `email` is sent only when the provider shared none. */
-  oauthSignup: (displayName: string, email?: string) => Promise<OAuthSignupResult>;
+  oauthSignup: (displayName: string) => Promise<OAuthSignupResult>;
   logout: () => Promise<void>;
   refreshSession: () => Promise<void>;
 }
@@ -247,13 +247,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const oauthSignup = async (displayName: string, email?: string): Promise<OAuthSignupResult> => {
+  const oauthSignup = async (displayName: string): Promise<OAuthSignupResult> => {
     try {
       const res = await fetch(`${API_BASE}/api/v1/auth/oauth/signup`, {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json", Accept: "application/json, application/problem+json" },
-        body: JSON.stringify(email === undefined ? { displayName } : { displayName, email }),
+        body: JSON.stringify({ displayName }),
       });
       if (res.ok) {
         const data = await res.json();

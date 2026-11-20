@@ -261,7 +261,7 @@ describe("GitHub provider", () => {
 });
 
 describe("mock provider", () => {
-  const apiBaseUrl = "http://localhost:4000";
+  const apiBaseUrl = "http://localhost:3000";
   const mockRedirect = `${apiBaseUrl}/api/v1/auth/oauth/mock/callback`;
   const verifier = "v".repeat(43);
   const submitted = { subject: "m-1", email: "m@x.io", emailVerified: true, displayName: "Mock" };

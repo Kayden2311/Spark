@@ -58,11 +58,12 @@ Each story uses: **As a** actor, **I want** goal, **so that** benefit. Acceptanc
 - **Story**: As a Visitor, I want to sign in with GitHub or Google so that I do not manage another password.
 - **Acceptance criteria**:
   - Given a provider account whose verified email matches an existing user, when I complete OAuth, then I am signed in to that user.
-  - Given a provider account with no match, when I complete OAuth, then an account is created only after I confirm the profile.
+  - Given a provider account with no match and an email the provider has verified, when I complete OAuth, then an account is created only after I confirm the profile, and it starts with a verified primary email.
+  - Given a provider account whose email is missing or not verified by the provider (a GitHub account with no verified primary email, a Google account with `email_verified=false`), when I complete OAuth, then no account and no pending sign-up is created and I return to `/login` with "Your email with that provider isn't verified. Verify it there (on GitHub, add a verified primary email), then try again — or sign up with email and password."
   - Given a cancelled or failed provider flow, when I return to Spark, then I see a safe error and remain signed out.
   - Given `/login` or `/signup`, then a button appears only for each provider the server has enabled; each is a normal link to the start URL carrying a validated on-site `returnTo`, and an unknown error code shows generic copy instead of the code.
-  - Given a provider account with no match, when I confirm on `/signup/oauth`, then I see the provider, its email with a "Verified" or "Not verified" badge and an editable display name; the email field appears only when the provider shared none. A verified email goes to `/workspace`, an unverified one to `/verify-email`, and an expired sign-up returns to `/signup` with "Your sign-up session expired. Start again."
-  - Given an existing account that has not verified its email and a provider account with the same email, then nothing is linked and I am told to sign in with my password and connect the provider in Account settings.
+  - Given a provider account with no match, when I confirm on `/signup/oauth`, then I see the provider, its verified email with a "Verified" badge and an editable display name; there is no email field. After "Create account" I continue to the page I was heading for (an invitation link, for instance) or `/workspace`; an expired sign-up returns to `/signup` with "Your sign-up session expired. Start again."; if the sign-up is refused (the email or provider account was taken meanwhile) the form is replaced by the message and a link to sign in.
+  - Given an existing account with the same email as the provider account (unverified, or the provider's verified address with a password-only account that cannot be linked automatically), then nothing is linked and I am told "An account with this email already exists. Sign in to it, then connect this provider in Account settings."
 
 ### US-A3: View my session and sign out
 
@@ -147,7 +148,7 @@ Each story uses: **As a** actor, **I want** goal, **so that** benefit. Acceptanc
 - **Acceptance criteria**:
   - Given Account settings, then the Connected accounts card shows one row per enabled provider with its email and when it was last used, and "Connect" or "Disconnect".
   - Given a provider I have not connected, when I choose "Connect", then I sign in at the provider and return to Account settings with "<Provider> connected."; the address bar is cleaned afterwards.
-  - Given a provider already connected to my account, or to another Spark user, or an unverified Spark email, then I return to Account settings with a clear message and nothing changes.
+  - Given a provider already connected to my account, or to another Spark user, or an unverified Spark email, then I return to Account settings with a clear message and nothing changes; if the connection attempt expired or was started from another session I see "That connection attempt expired or was started from another session. Try again." on Account settings, not on the login page.
   - Given a connected provider and another way to sign in, when I choose "Disconnect", then it is removed ("<Provider> disconnected."), other sessions started through it end and this device stays signed in.
   - Given the provider is my only way to sign in, when I choose "Disconnect", then it stays connected and I see "Set a password first, then disconnect."
   - Given an account without a password, then the Password card is titled "Set a password" and asks for no current password.

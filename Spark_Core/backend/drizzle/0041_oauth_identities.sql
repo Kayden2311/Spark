@@ -137,20 +137,24 @@ BEGIN
   RETURN QUERY SELECT 'needs_signup'::text, NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::text[], NULL::jsonb, NULL::boolean;
 END $$;
 --> statement-breakpoint
--- Account creation after the user confirmed sign-up: created | identity_in_use | email_in_use. The rules are
--- re-checked under the locks, so concurrent calls for one subject create one user. The email is required: a
--- missing or malformed one raises 22023 (the caller answers that the provider shared no usable address).
--- No password credential is created. A verified provider email makes the primary email verified; otherwise it is
--- unverified, a verification mail is queued and the 0039 gate applies until the user confirms it.
+-- Account creation after the user confirmed sign-up: created | identity_in_use | email_in_use | email_unverified. The
+-- rules are re-checked under the locks, so concurrent calls for one subject create one user. An account is only ever
+-- created from a provider email the provider verified: a missing, blank or unverified one answers email_unverified
+-- and creates nothing (nobody may claim an address they have not proven). A verified but malformed address raises
+-- 22023. No password credential is created and the primary email starts verified, so no verification mail is queued.
 CREATE FUNCTION spark.auth_oauth_create_account(p_provider text, p_issuer text, p_subject text, p_email text, p_email_verified boolean, p_display_name text,
   p_avatar_url text, p_token_hash bytea, p_expires_at timestamptz, p_user_agent text)
 RETURNS TABLE(outcome text, user_id uuid, display_name text, avatar_url text, email text, platform_roles text[], workspaces jsonb, email_verified boolean)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 #variable_conflict use_column
-DECLARE clean_email text; clean_name text; clean_avatar text; new_user uuid; new_email uuid; new_identity uuid; failed_constraint text;
+DECLARE clean_email text; clean_name text; clean_avatar text; new_user uuid; new_identity uuid; failed_constraint text;
 BEGIN
   PERFORM spark.oauth_validate_identity(p_provider, p_issuer, p_subject);
   PERFORM spark.oauth_validate_session(p_token_hash, p_expires_at);
+  IF p_email_verified IS DISTINCT FROM true OR p_email IS NULL OR btrim(p_email) = '' THEN
+    RETURN QUERY SELECT 'email_unverified'::text, NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::text[], NULL::jsonb, NULL::boolean;
+    RETURN;
+  END IF;
   clean_email := spark.oauth_clean_email(p_email);
   IF clean_email IS NULL OR position('@' IN clean_email) <= 1 THEN
     RAISE EXCEPTION 'Invalid OAuth email' USING ERRCODE = '22023';
@@ -172,12 +176,9 @@ BEGIN
   BEGIN
     INSERT INTO spark.users (display_name, avatar_url, locale, timezone, status) VALUES (clean_name, clean_avatar, 'en', 'UTC', 'active') RETURNING id INTO new_user;
     INSERT INTO spark.user_emails (user_id, email, normalized_email, is_primary, verified_at)
-      VALUES (new_user, btrim(p_email), clean_email, true, CASE WHEN coalesce(p_email_verified, false) THEN now() END) RETURNING id INTO new_email;
+      VALUES (new_user, btrim(p_email), clean_email, true, now());
     INSERT INTO spark.auth_identities (user_id, provider, issuer, provider_subject, provider_email, provider_email_verified, last_login_at)
-      VALUES (new_user, p_provider, p_issuer, p_subject, clean_email, coalesce(p_email_verified, false), now()) RETURNING id INTO new_identity;
-    IF NOT coalesce(p_email_verified, false) THEN
-      PERFORM spark.account_queue_token(new_user, new_email, 'verify_email', interval '24 hours');
-    END IF;
+      VALUES (new_user, p_provider, p_issuer, p_subject, clean_email, true, now()) RETURNING id INTO new_identity;
   EXCEPTION WHEN unique_violation THEN
     -- A password sign-up or another provider call won the race for the address or the subject between the check and the insert.
     GET STACKED DIAGNOSTICS failed_constraint = CONSTRAINT_NAME;
@@ -234,7 +235,7 @@ BEGIN
      AND NOT EXISTS (SELECT 1 FROM spark.auth_identities i WHERE i.user_id = actor AND i.id <> target) THEN
     RETURN 'last_sign_in_method';
   END IF;
-  UPDATE spark.sessions s SET revoked_at = now() WHERE s.authenticated_identity_id = target AND s.id <> current_session AND s.revoked_at IS NULL;
+  UPDATE spark.sessions s SET revoked_at = now() WHERE s.user_id = actor AND s.authenticated_identity_id = target AND s.id <> current_session AND s.revoked_at IS NULL;
   DELETE FROM spark.auth_identities i WHERE i.id = target;
   RETURN 'unlinked';
 END $$;

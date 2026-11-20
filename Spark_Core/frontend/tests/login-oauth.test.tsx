@@ -76,13 +76,13 @@ describe("login: provider buttons", () => {
 describe("login: oauth_error", () => {
   const copy: Array<[string, string]> = [
     ["cancelled", "Sign-in was cancelled."],
-    ["link_from_settings", "An account with this email exists. Sign in with your password, then connect it in Account settings."],
+    ["link_from_settings", "An account with this email already exists. Sign in to it, then connect this provider in Account settings."],
     ["rate_limited", "Too many attempts. Wait a few minutes and try again."],
     ["identity_in_use", "That account is already connected to another Spark user."],
     ["account_suspended", "This account is suspended. Contact support if you think this is a mistake."],
     ["state_invalid", "That sign-in link expired or was already used. Try again."],
     ["provider_error", "The provider could not complete sign-in. Try again in a moment."],
-    ["email_unverified", "The provider has not verified your email address. Verify it there, then try again."],
+    ["email_unverified", "Your email with that provider isn't verified. Verify it there (on GitHub, add a verified primary email), then try again — or sign up with email and password."],
   ];
 
   it.each(copy)("shows the copy for %s", async (code, message) => {

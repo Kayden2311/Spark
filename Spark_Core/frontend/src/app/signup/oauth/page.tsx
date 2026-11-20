@@ -8,18 +8,19 @@ import { AccountError, accountApi } from "../../_lib/account";
 import { isUnverified, VERIFY_EMAIL_PATH } from "../../_lib/email-gate";
 import { DEFAULT_RETURN_TO, SIGNUP_EXPIRED_PATH, providerName, signInErrorCopy } from "../../_lib/oauth";
 import { useAuth } from "../../auth-context";
+import { safeRedirect } from "../../safe-redirect";
 import { HeroParticles } from "../../hero-particles";
 import { SparkLogo as SparkMark } from "../../brand/spark-logo";
 
 interface PendingSignup {
   provider: string;
-  email: string | null;
-  emailVerified: boolean;
+  /** The provider's verified email: an account is only ever created from one. */
+  email: string;
   displayName: string;
   avatarUrl: string | null;
+  /** Where the person was heading when they signed in (an invitation, for instance). */
+  returnTo?: string;
 }
-
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
 
 function Avatar({ url, name }: { url: string | null; name: string }) {
   if (url && url.startsWith("https://")) {
@@ -36,8 +37,9 @@ export default function OAuthSignupPage() {
   const [pending, setPending] = useState<PendingSignup | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [displayName, setDisplayName] = useState("");
-  const [email, setEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // Set when the pending sign-up is gone for good (the server burned it): the form is replaced by this message.
+  const [closed, setClosed] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -55,8 +57,6 @@ export default function OAuthSignupPage() {
     return () => controller.abort();
   }, [router]);
 
-  const needsEmail = pending !== null && !pending.email;
-
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (submitting || !pending) return;
@@ -65,29 +65,21 @@ export default function OAuthSignupPage() {
       setError("Enter a display name.");
       return;
     }
-    const typed = email.trim();
-    if (needsEmail && !typed) {
-      setError("Enter your email address.");
-      return;
-    }
-    if (needsEmail && !EMAIL_PATTERN.test(typed)) {
-      setError("Enter a valid email address.");
-      return;
-    }
     setError(null);
     setSubmitting(true);
-    const result = await oauthSignup(name, needsEmail ? typed : undefined);
+    const result = await oauthSignup(name);
     setSubmitting(false);
     if (result.success) {
-      router.replace(isUnverified(result.user) ? VERIFY_EMAIL_PATH : DEFAULT_RETURN_TO);
+      // An invitation or other page the person came for comes first; the unverified branch is only a safety net.
+      router.replace(isUnverified(result.user) ? VERIFY_EMAIL_PATH : (safeRedirect(pending.returnTo ?? null) ?? DEFAULT_RETURN_TO));
       return;
     }
     if (result.status === 410) {
       router.replace(SIGNUP_EXPIRED_PATH);
-    } else if (result.status === 409 && result.code === "email_in_use") {
-      setError("That email already belongs to an account. Use a different email, or sign in and connect this provider.");
     } else if (result.status === 409) {
-      setError(signInErrorCopy(result.code === "identity_in_use" ? "identity_in_use" : "link_from_settings"));
+      // Every 409 burns the pending sign-up, so resubmitting could only answer 410: close the form instead.
+      const known = result.code === "identity_in_use" || result.code === "email_unverified" ? result.code : "link_from_settings";
+      setClosed(signInErrorCopy(known));
     } else if (result.status === 429) {
       setError("Too many attempts. Wait a few minutes and try again.");
     } else {
@@ -122,22 +114,27 @@ export default function OAuthSignupPage() {
         )}
         {!pending && !loadError && <p aria-busy="true" className="authSubheading" role="status">Loading your profile…</p>}
 
-        {pending && (
+        {closed && (
+          <>
+            <div className="authAlertBanner" role="alert">
+              <span>{closed}</span>
+            </div>
+            <div className="authSwitchNotice">
+              <Link href="/login">Go to sign in</Link>
+            </div>
+          </>
+        )}
+
+        {pending && !closed && (
           <form className="authForm" noValidate onSubmit={(event) => void submit(event)}>
             <div className="oauthProfile">
               <Avatar name={pending.displayName} url={pending.avatarUrl} />
               <div className="oauthProfileText">
                 <span>{providerName(pending.provider)} account</span>
-                {pending.email ? (
-                  <strong>
-                    {pending.email}
-                    <span className={pending.emailVerified ? "oauthBadge" : "oauthBadge oauthBadgeWarn"}>
-                      {pending.emailVerified ? "Verified" : "Not verified"}
-                    </span>
-                  </strong>
-                ) : (
-                  <span>No email shared by the provider</span>
-                )}
+                <strong>
+                  {pending.email}
+                  <span className="oauthBadge">Verified</span>
+                </strong>
               </div>
             </div>
 
@@ -165,36 +162,17 @@ export default function OAuthSignupPage() {
               </div>
             </div>
 
-            {needsEmail && (
-              <div className="authField">
-                <label className="authLabel" htmlFor="oauth-email">Email</label>
-                <div className="authInputWrapper">
-                  <input
-                    autoComplete="email"
-                    className="authInput authInputPlain"
-                    id="oauth-email"
-                    onChange={(event) => setEmail(event.target.value)}
-                    required
-                      type="email"
-                    value={email}
-                  />
-                </div>
-              </div>
-            )}
-
-            {!pending.emailVerified && (
-              <p className="authTermsNotice">We will email you a link to confirm this address before you can use your workspace.</p>
-            )}
-
             <button className="authSubmitBtn" disabled={submitting} type="submit">
               {submitting ? "Creating account..." : "Create account"}
             </button>
           </form>
         )}
 
-        <div className="authSwitchNotice">
-          <Link href="/signup">Cancel and go back</Link>
-        </div>
+        {!closed && (
+          <div className="authSwitchNotice">
+            <Link href="/signup">Cancel and go back</Link>
+          </div>
+        )}
       </div>
     </div>
   );

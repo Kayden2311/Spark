@@ -112,6 +112,20 @@ describe("API forwarding to the auth process", () => {
   });
 });
 
+describe("API forwarding of OAuth navigations when the auth process is down", () => {
+  it("redirects GET start and callback to the login page instead of answering JSON", async () => {
+    const app = await api("http://127.0.0.1:9");
+    for (const url of ["/api/v1/auth/oauth/google/start", "/api/v1/auth/oauth/google/start?intent=link", `/api/v1/auth/oauth/github/callback?code=x&state=${"a".repeat(64)}`]) {
+      const response = await app.inject({ method: "GET", url });
+      expect(response.statusCode).toBe(302);
+      expect(response.headers.location).toBe("http://localhost:3000/login?oauth_error=provider_error");
+    }
+    // Data routes keep answering JSON.
+    expect((await app.inject({ method: "GET", url: "/api/v1/auth/oauth/signup" })).statusCode).toBe(503);
+    expect((await app.inject({ method: "GET", url: "/api/v1/auth/oauth/providers" })).statusCode).toBe(503);
+  });
+});
+
 describe("API forwarding of account-security routes", () => {
   const token = "ab".repeat(32);
   const id = "22222222-2222-4222-8222-222222222222";

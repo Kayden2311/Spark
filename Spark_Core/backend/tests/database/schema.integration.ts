@@ -7867,7 +7867,7 @@ describe("OAuth identities", () => {
     const p = profile({ email: spark.email, verified: false });
     expect((await signIn(p)).outcome).toBe("link_from_settings");
     expect(await identityRows(p)).toEqual([]);
-    expect((await createAccount(p)).outcome).toBe("email_in_use");
+    expect((await createAccount(p)).outcome).toBe("email_unverified");
     expect(await usersWithEmail(spark.email)).toHaveLength(1);
   });
 
@@ -7924,26 +7924,39 @@ describe("OAuth identities", () => {
     expect((await owner.query(`SELECT count(*)::integer AS n FROM ${table("account_tokens")} WHERE user_id=$1`, [row.user_id])).rows[0].n).toBe(0);
   });
 
-  it("gates an account created with an unverified provider email until the A1 verification flow, with no password", async () => {
-    const p = profile({ verified: false });
-    const row = await createAccount(p);
-    expect(row).toMatchObject({ outcome: "created", email_verified: false });
-    await expect(asSession(p.token, `SELECT * FROM ${fn("ws_create_workspace")}('Gated oauth',$1)`, [`ws-${randomUUID().slice(0, 12)}`])).rejects.toMatchObject({ code: "28000" });
-    await asOwner();
-    const queued = (await owner.query(`SELECT id,purpose,user_email_id FROM ${table("account_tokens")} WHERE user_id=$1`, [row.user_id])).rows;
-    expect(queued).toHaveLength(1);
-    expect(queued[0].purpose).toBe("verify_email");
-    // The A1 path for an identity-only account: request a mail with the session alone, redeem the link, no password anywhere.
-    expect((await authRuntime.query(`SELECT ${fn("auth_request_email_verification")}($1) AS outcome`, [p.token])).rows[0].outcome).toBe("queued");
-    const redeem = newTokenHash();
-    await asOwner();
-    await owner.query(`UPDATE ${table("account_tokens")} SET token_hash=$2 WHERE user_id=$1 AND consumed_at IS NULL`, [row.user_id, redeem]);
-    expect((await authRuntime.query(`SELECT * FROM ${fn("auth_verify_email")}($1)`, [redeem])).rows[0]).toEqual({ outcome: "verified", user_id: row.user_id });
-    expect((await authRuntime.query(`SELECT email_verified FROM ${fn("auth_session_principal")}($1)`, [p.token])).rows[0].email_verified).toBe(true);
-    expect((await asSession(p.token, `SELECT * FROM ${fn("ws_create_workspace")}('Open oauth',$1)`, [`ws-${randomUUID().slice(0, 12)}`])).rows).toHaveLength(1);
+  // R17: an OAuth account always starts with a verified primary email, so nobody can claim an address they do not own.
+  it("refuses to create an account for an unverified or missing provider email, leaving no user, identity or session", async () => {
+    for (const bad of [profile({ verified: false }), profile({ email: null, verified: false }), profile({ email: null }), profile({ email: "", verified: true }), profile({ email: "   ", verified: true })]) {
+      const row = await createAccount(bad);
+      expect(row.outcome).toBe("email_unverified");
+      noSignIn(row);
+      expect(await identityRows(bad)).toEqual([]);
+      expect(await sessionRow(bad.token)).toBeUndefined();
+      if (bad.email?.trim()) expect(await usersWithEmail(bad.email)).toEqual([]);
+    }
+    // The victim's address is refused too, and the victim's own account is untouched.
+    const victim = await register(true);
+    const attacker = profile({ email: victim.email, verified: false });
+    expect((await createAccount(attacker)).outcome).toBe("email_unverified");
+    expect(await identityRows(attacker)).toEqual([]);
+    expect(await usersWithEmail(victim.email)).toHaveLength(1);
   });
 
-  it("refuses to create an account for a used identity or address and for a missing or malformed email", async () => {
+  it("gives every account that create_account makes a verified primary email and no verification mail", async () => {
+    const made: Array<{ row: Principal }> = [];
+    for (let index = 0; index < 3; index += 1) made.push({ row: await createAccount(profile()) });
+    for (const { row } of made) {
+      expect(row).toMatchObject({ outcome: "created", email_verified: true });
+      await asOwner();
+      const email = (await owner.query(`SELECT is_primary, verified_at FROM ${emails} WHERE user_id=$1`, [row.user_id])).rows;
+      expect(email).toHaveLength(1);
+      expect(email[0].is_primary).toBe(true);
+      expect(email[0].verified_at).not.toBeNull();
+      expect((await owner.query(`SELECT count(*)::integer AS n FROM ${table("account_tokens")} WHERE user_id=$1`, [row.user_id])).rows[0].n).toBe(0);
+    }
+  });
+
+  it("refuses to create an account for a used identity or address and for a malformed email", async () => {
     const p = profile();
     expect((await createAccount(p)).outcome).toBe("created");
     const replay = await createAccount({ ...p, token: newTokenHash() });
@@ -7955,9 +7968,8 @@ describe("OAuth identities", () => {
     expect(await usersWithEmail(p.email!)).toHaveLength(1);
     const password = await register(false);
     expect((await createAccount(profile({ email: password.email, verified: true }))).outcome).toBe("email_in_use");
-    for (const email of [null, "", "   ", "nobody"]) {
-      await expect(authRuntime.query(`SELECT * FROM ${fn("auth_oauth_create_account")}($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, args(profile({ email })))).rejects.toMatchObject({ code: "22023" });
-    }
+    // A verified but malformed address is invalid input; a missing or blank one is simply unverified.
+    await expect(authRuntime.query(`SELECT * FROM ${fn("auth_oauth_create_account")}($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, args(profile({ email: "nobody" })))).rejects.toMatchObject({ code: "22023" });
   });
 
   it("creates exactly one user when the same subject signs up concurrently", async () => {

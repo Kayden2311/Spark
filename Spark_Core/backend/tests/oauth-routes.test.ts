@@ -179,12 +179,11 @@ describe("start", () => {
     }
   });
 
-  it("answers 404 for a disabled or unknown provider", async () => {
+  it("redirects a disabled or unknown provider to the login page instead of answering JSON", async () => {
     const h = await harness({ providers: [stub("google")] });
     for (const id of ["github", "mock", "twitter"]) {
-      const response = await h.app.inject({ method: "GET", url: `/api/v1/auth/oauth/${id}/start` });
-      expect(response.statusCode).toBe(404);
-      expect(response.json()).toMatchObject({ code: "provider_not_enabled" });
+      expectRedirect(await h.app.inject({ method: "GET", url: `/api/v1/auth/oauth/${id}/start` }), "/login?oauth_error=provider_error");
+      expectRedirect(await h.app.inject({ method: "GET", url: `/api/v1/auth/oauth/${id}/start?intent=link` }), "/settings/account?oauth_error=provider_error");
     }
     expect(h.redis.data.size).toBe(0);
   });
@@ -197,24 +196,19 @@ describe("start", () => {
     }
   });
 
-  it("rejects an unknown intent", async () => {
+  it("redirects an unknown intent to the login page", async () => {
     const h = await harness();
-    const response = await h.app.inject({ method: "GET", url: "/api/v1/auth/oauth/google/start?intent=admin" });
-    expect(response.statusCode).toBe(400);
-    expect(response.json()).toMatchObject({ code: "invalid_intent" });
+    expectRedirect(await h.app.inject({ method: "GET", url: "/api/v1/auth/oauth/google/start?intent=admin" }), "/login?oauth_error=provider_error");
+    expect(h.redis.data.size).toBe(0);
   });
 
   it("requires a live session for intent=link and binds the state to it", async () => {
     const h = await harness({ handlers: [["auth_session_principal", (_sql, params) => (Buffer.from(params[0] as Buffer).equals(SESSION_HASH) ? [principalRow] : [])]] });
     const none = await h.app.inject({ method: "GET", url: "/api/v1/auth/oauth/google/start?intent=link" });
-    expect(none.statusCode).toBe(401);
-    expect(none.json()).toMatchObject({ code: "unauthenticated" });
+    expectRedirect(none, "/login?oauth_error=state_invalid");
     const dead = await h.app.inject({ method: "GET", url: "/api/v1/auth/oauth/google/start?intent=link", headers: { cookie: `spark_session=${"22".repeat(32)}` } });
-    expect(dead.statusCode).toBe(401);
-    expect(dead.json()).toMatchObject({ code: "session_expired" });
+    expectRedirect(dead, "/login?oauth_error=state_invalid");
     expect(isCleared(dead, "spark_session")).toBe(true);
-    expect(dead.headers["cache-control"]).toBe("private, no-store");
-    expect(none.headers["cache-control"]).toBe("private, no-store");
     expect(h.redis.data.size).toBe(0);
 
     const { response, cookie } = await begin(h, "google", "?intent=link", { cookie: `spark_session=${SESSION}` });
@@ -248,7 +242,7 @@ describe("callback: sign-in outcomes", () => {
         expect(flags).toContain("HttpOnly");
         expect(flags).toContain("SameSite=Lax");
         const stored = [...h.redis.data.entries()].find(([key]) => key.startsWith("oauth:signup:"));
-        expect(JSON.parse(stored?.[1].value ?? "{}")).toMatchObject({ subject: "sub-1", email: "Ada@Example.com" });
+        expect(JSON.parse(stored?.[1].value ?? "{}")).toMatchObject({ subject: "sub-1", email: "Ada@Example.com", returnTo: "/projects?a=1" });
         expect(createHash("sha256").update(cookieValue(response, "spark_oauth_signup")).digest("hex")).toBe(stored?.[0].slice("oauth:signup:".length));
       }
     });
@@ -275,6 +269,25 @@ describe("callback: sign-in outcomes", () => {
     const call = h.calls.find((entry) => entry.sql.includes("auth_oauth_sign_in"));
     expect(call?.params[3]).toBeNull();
     expect(call?.params[4]).toBe(false);
+  });
+
+  // R17: an account is never created from an unverified or missing provider email, so nobody can claim an address they do not own.
+  it("sends needs_signup with an unverified Google email to email_unverified, with no pending signup", async () => {
+    const h = await harness({ providers: [stub("google", { ...profile, emailVerified: false })], handlers: [["auth_oauth_sign_in", () => signInRow("needs_signup", false)]] });
+    const { response } = await flow(h);
+    expectRedirect(response, "/login?oauth_error=email_unverified");
+    expect(isCleared(response, "spark_oauth")).toBe(true);
+    expect(isCleared(response, "spark_oauth_signup")).toBe(true);
+    expect(cookieNamed(response, "spark_session")).toBeUndefined();
+    expect([...h.redis.data.keys()].filter((key) => key.startsWith("oauth:signup"))).toEqual([]);
+  });
+
+  it("sends needs_signup for a GitHub profile without an email to email_unverified, with no pending signup", async () => {
+    const h = await harness({ providers: [stub("github", { ...profile, provider: "github", email: null, emailVerified: false })], handlers: [["auth_oauth_sign_in", () => signInRow("needs_signup", false)]] });
+    const { response } = await flow(h, "github");
+    expectRedirect(response, "/login?oauth_error=email_unverified");
+    expect(isCleared(response, "spark_oauth_signup")).toBe(true);
+    expect([...h.redis.data.keys()].filter((key) => key.startsWith("oauth:signup"))).toEqual([]);
   });
 
   it("revokes the session cookie that was presented", async () => {
@@ -426,15 +439,15 @@ describe("callback: link intent", () => {
     });
   }
 
-  it("maps no_session to the login page as state_invalid", async () => {
+  it("maps no_session to the settings page as state_invalid", async () => {
     const { response } = await link("no_session");
-    expectRedirect(response, "/login?oauth_error=state_invalid");
+    expectRedirect(response, "/settings/account?oauth_error=state_invalid");
   });
 
   it("refuses when the session that started the flow is gone or different", async () => {
     for (const headers of [{}, { cookie: `spark_session=${"33".repeat(32)}` }]) {
       const { h, response } = await link("linked", { callbackHeaders: headers });
-      expectRedirect(response, "/login?oauth_error=state_invalid");
+      expectRedirect(response, "/settings/account?oauth_error=state_invalid");
       expect(isCleared(response, "spark_oauth")).toBe(true);
       expect(h.calls.some((entry) => entry.sql.includes("auth_oauth_link"))).toBe(false);
     }
@@ -452,7 +465,7 @@ describe("POST/GET /api/v1/auth/oauth/signup", () => {
 
   // The callback stores the cleaned profile (trimmed email).
   const stored: NormalizedProfile = { ...profile, email: "Ada@Example.com" };
-  const pending = (h: Harness, who: NormalizedProfile = stored) => createPendingSignup(h.redis.redis, who);
+  const pending = (h: Harness, who: NormalizedProfile = stored, returnTo?: string) => createPendingSignup(h.redis.redis, who, returnTo);
   const post = (h: Harness, token: string | null, payload: unknown, headers: Record<string, string> = {}) =>
     h.app.inject({ method: "POST", url: "/api/v1/auth/oauth/signup", payload: payload as object, headers: { ...headers, ...(token ? { cookie: `spark_oauth_signup=${token}` } : {}) } });
 
@@ -462,10 +475,26 @@ describe("POST/GET /api/v1/auth/oauth/signup", () => {
     const response = await h.app.inject({ method: "GET", url: "/api/v1/auth/oauth/signup", headers: { cookie: `spark_oauth_signup=${token}` } });
     expect(response.statusCode).toBe(200);
     expect(response.headers["cache-control"]).toBe("private, no-store");
-    expect(response.json()).toEqual({ provider: "google", email: "Ada@Example.com", emailVerified: true, displayName: "Ada", avatarUrl: "https://img.example/a.png" });
-    const noEmail = await pending(h, { ...stored, provider: "github", email: null, emailVerified: false });
-    const bare = await h.app.inject({ method: "GET", url: "/api/v1/auth/oauth/signup", headers: { cookie: `spark_oauth_signup=${noEmail}` } });
-    expect(bare.json()).toMatchObject({ provider: "github", email: null, emailVerified: false });
+    expect(response.json()).toEqual({ provider: "google", email: "Ada@Example.com", emailVerified: true, displayName: "Ada", avatarUrl: "https://img.example/a.png", returnTo: "/workspace" });
+  });
+
+  it("returns the stored returnTo", async () => {
+    const h = await harness();
+    const token = await pending(h, stored, "/invitations/accept?token=abc");
+    const response = await h.app.inject({ method: "GET", url: "/api/v1/auth/oauth/signup", headers: { cookie: `spark_oauth_signup=${token}` } });
+    expect(response.json()).toMatchObject({ returnTo: "/invitations/accept?token=abc" });
+  });
+
+  it("answers 410 signup_expired for a pending profile without a verified email (defensive)", async () => {
+    const h = await harness({ handlers: [["auth_oauth_create_account", () => created]] });
+    for (const bad of [{ ...stored, emailVerified: false }, { ...stored, provider: "github" as const, email: null, emailVerified: false }]) {
+      const token = await pending(h, bad);
+      const get = await h.app.inject({ method: "GET", url: "/api/v1/auth/oauth/signup", headers: { cookie: `spark_oauth_signup=${token}` } });
+      expect(get.statusCode).toBe(410);
+      expect(get.json()).toMatchObject({ code: "signup_expired" });
+      expect((await post(h, token, { displayName: "Ada" })).statusCode).toBe(410);
+    }
+    expect(h.calls.some((entry) => entry.sql.includes("auth_oauth_create_account"))).toBe(false);
   });
 
   it("answers 410 signup_expired for a missing, unknown or malformed cookie", async () => {
@@ -497,34 +526,22 @@ describe("POST/GET /api/v1/auth/oauth/signup", () => {
     expect((await post(h, token, { displayName: "Ada" })).statusCode).toBe(410);
   });
 
-  it("passes an unverified provider email as unverified", async () => {
-    const h = await harness({ handlers: [["auth_oauth_create_account", () => created]] });
-    const token = await pending(h, { ...stored, emailVerified: false });
-    expect((await post(h, token, { displayName: "Ada" })).statusCode).toBe(201);
-    expect(h.calls.find((entry) => entry.sql.includes("auth_oauth_create_account"))?.params[4]).toBe(false);
-  });
-
-  it("requires a typed email when the provider gave none, and always treats it as unverified", async () => {
-    const h = await harness({ handlers: [["auth_oauth_create_account", () => created]] });
-    const token = await pending(h, { ...stored, provider: "github", email: null, emailVerified: false });
-    const missing = await post(h, token, { displayName: "Ada" });
-    expect(missing.statusCode).toBe(400);
-    expect(missing.json()).toMatchObject({ code: "email_required" });
-    expect((await post(h, token, { displayName: "Ada", email: "not-an-email" })).statusCode).toBe(400);
-    const ok = await post(h, token, { displayName: "Ada", email: "  Ada@Example.com " });
-    expect(ok.statusCode).toBe(201);
-    const params = h.calls.find((entry) => entry.sql.includes("auth_oauth_create_account"))?.params ?? [];
-    expect(params[3]).toBe("Ada@Example.com");
-    expect(params[4]).toBe(false);
-  });
-
-  it("rejects a typed email when the provider supplied one", async () => {
+  it("no longer accepts a typed email: unknown body keys are rejected", async () => {
     const h = await harness({ handlers: [["auth_oauth_create_account", () => created]] });
     const token = await pending(h);
     const response = await post(h, token, { displayName: "Ada", email: "other@example.com" });
     expect(response.statusCode).toBe(400);
-    expect(response.json()).toMatchObject({ code: "email_not_allowed" });
     expect(h.calls.some((entry) => entry.sql.includes("auth_oauth_create_account"))).toBe(false);
+  });
+
+  it("answers 409 email_unverified when the database refuses an unverified email, and burns the pending signup", async () => {
+    const h = await harness({ handlers: [["auth_oauth_create_account", () => [{ outcome: "email_unverified", user_id: null }]]] });
+    const token = await pending(h);
+    const response = await post(h, token, { displayName: "Ada" });
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toMatchObject({ code: "email_unverified" });
+    expect(isCleared(response, "spark_oauth_signup")).toBe(true);
+    expect((await post(h, token, { displayName: "Ada" })).statusCode).toBe(410);
   });
 
   it("validates the body", async () => {
@@ -538,18 +555,7 @@ describe("POST/GET /api/v1/auth/oauth/signup", () => {
     expect((await post(h, token, { displayName: "x".repeat(100) })).statusCode).toBe(201);
   });
 
-  it("answers 409 email_in_use for a typed email and keeps the pending signup", async () => {
-    const h = await harness({ handlers: [["auth_oauth_create_account", () => [{ outcome: "email_in_use", user_id: null }]]] });
-    const token = await pending(h, { ...stored, provider: "github", email: null, emailVerified: false });
-    const response = await post(h, token, { displayName: "Ada", email: "taken@example.com" });
-    expect(response.statusCode).toBe(409);
-    expect(response.json()).toMatchObject({ code: "email_in_use" });
-    expect(cookieNamed(response, "spark_session")).toBeUndefined();
-    const again = await h.app.inject({ method: "GET", url: "/api/v1/auth/oauth/signup", headers: { cookie: `spark_oauth_signup=${token}` } });
-    expect(again.statusCode).toBe(200);
-  });
-
-  it("answers 409 link_from_settings and identity_in_use for provider-supplied races, burning the pending signup", async () => {
+  it("answers 409 link_from_settings and identity_in_use for races, burning the pending signup", async () => {
     for (const [outcome, code] of [["email_in_use", "link_from_settings"], ["identity_in_use", "identity_in_use"]] as const) {
       const h = await harness({ handlers: [["auth_oauth_create_account", () => [{ outcome, user_id: null }]]] });
       const token = await pending(h);

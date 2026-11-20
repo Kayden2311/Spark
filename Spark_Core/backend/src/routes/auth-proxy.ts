@@ -3,12 +3,14 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { SESSION_COOKIE, parseCookies } from "../infrastructure/database/session.js";
 import { ACCOUNT_ROUTES } from "./account-routes.js";
 import { CREDENTIAL_RATE_LIMITS, SIGN_IN_PATH, SIGN_UP_PATH } from "./auth-credentials.js";
-import { OAUTH_ROUTES, OAUTH_SIGNUP_COOKIE, OAUTH_STATE_COOKIE } from "./oauth-routes-table.js";
+import { OAUTH_ROUTES, OAUTH_SIGNUP_COOKIE, OAUTH_STATE_COOKIE, isOAuthRedirectRoute } from "./oauth-routes-table.js";
 import { problem } from "./responses.js";
 
 export interface AuthProxyOptions {
   /** Base URL of the auth process, e.g. http://127.0.0.1:4100. */
   readonly authServiceUrl: string;
+  /** Public web app origin: where an unreachable auth process sends a browser that was mid-way through an OAuth redirect. */
+  readonly appBaseUrl: string;
   readonly timeoutMs?: number;
   readonly fetchImpl?: typeof fetch | undefined;
   /** Registers the mock provider's form routes; defaults to everywhere except production. */
@@ -83,6 +85,10 @@ export function registerAuthProxyRoutes(app: FastifyInstance, options: AuthProxy
           payload = await upstream.text();
         } catch (error) {
           request.log.error({ err: error }, "Auth service unreachable");
+          // Start and callback are top-level navigations: end on the login page, not on raw JSON.
+          if (isOAuthRedirectRoute(route.method, route.url)) {
+            return reply.code(302).header("Location", `${options.appBaseUrl}/login?oauth_error=provider_error`).send();
+          }
           return problem(request, reply, 503, "Service Unavailable", "auth_unavailable", "Sign-in is temporarily unavailable. Try again shortly.");
         }
 

@@ -181,6 +181,12 @@ describe("headers, redirect URIs and the mock provider", () => {
     expect(google.fetchProfile).toHaveBeenCalledWith(expect.objectContaining({ redirectUri: oauthRedirectUri(config, "google") }));
   });
 
+  it("builds the provider callback URL on the app origin unless API_BASE_URL says otherwise", () => {
+    expect(oauthRedirectUri(config, "google")).toBe("http://localhost:3000/api/v1/auth/oauth/google/callback");
+    expect(oauthRedirectUri(loadAuthConfig({ NODE_ENV: "test", APP_BASE_URL: "http://localhost:3100" }), "github")).toBe("http://localhost:3100/api/v1/auth/oauth/github/callback");
+    expect(oauthRedirectUri(loadAuthConfig({ NODE_ENV: "test", API_BASE_URL: "http://localhost:4000" }), "google")).toBe("http://localhost:4000/api/v1/auth/oauth/google/callback");
+  });
+
   it("registers no mock route and lists no mock provider in production, even with OAUTH_MOCK in the config", async () => {
     const previous = process.env.NODE_ENV;
     process.env.NODE_ENV = "production";
@@ -190,7 +196,9 @@ describe("headers, redirect URIs and the mock provider", () => {
       for (const method of ["GET", "POST"] as const) {
         expect(app.hasRoute({ method, url: "/api/v1/auth/oauth/mock/authorize" })).toBe(false);
       }
-      expect((await app.inject({ method: "GET", url: "/api/v1/auth/oauth/mock/start" })).statusCode).toBe(404);
+      const mockStart = await app.inject({ method: "GET", url: "/api/v1/auth/oauth/mock/start" });
+      expect(mockStart.statusCode).toBe(302);
+      expect(mockStart.headers.location).toBe("http://localhost:3000/login?oauth_error=provider_error");
       const listing = await app.inject({ method: "GET", url: "/api/v1/auth/oauth/providers" });
       expect(listing.json().items.map((item: { id: string }) => item.id)).not.toContain("mock");
     } finally {
@@ -260,8 +268,6 @@ describe("sign-in success paths", () => {
 
 describe("signup confirmation", () => {
   const created = [{ outcome: "created", ...principalRow, email: "ada@example.com", platform_roles: [], email_verified: false }];
-  const noEmail: NormalizedProfile = { ...profile, provider: "github", email: null, emailVerified: false };
-  const taken: [string, QueryHandler] = ["auth_oauth_create_account", () => [{ outcome: "email_in_use", user_id: null }]];
   const post = (h: Harness, token: string, payload: unknown, session?: string) =>
     h.app.inject({
       method: "POST",
@@ -324,53 +330,6 @@ describe("signup confirmation", () => {
     expect(revokedHashes(h).some((hash) => hash.equals(createdHash))).toBe(true);
   });
 
-  it("burns the pending signup after three typed-email 409 answers, then answers 410", async () => {
-    const h = await harness({ handlers: [taken] });
-    const token = await createPendingSignup(h.redis.redis, noEmail);
-    for (let attempt = 1; attempt <= 3; attempt += 1) {
-      const response = await post(h, token, { displayName: "Ada", email: `taken${attempt}@example.com` });
-      expect(response.statusCode).toBe(409);
-      expect(response.json()).toMatchObject({ code: "email_in_use" });
-    }
-    const fourth = await post(h, token, { displayName: "Ada", email: "another@example.com" });
-    expect(fourth.statusCode).toBe(410);
-    expect(fourth.json()).toMatchObject({ code: "signup_expired" });
-    // Both the pending record and its counter are gone.
-    expect([...h.redis.data.keys()].filter((key) => key.startsWith("oauth:signup"))).toEqual([]);
-    expect(h.calls.filter((entry) => entry.sql.includes("auth_oauth_create_account"))).toHaveLength(3);
-  });
-
-  it("gives the attempt counter the ten-minute TTL", async () => {
-    const h = await harness({ handlers: [taken] });
-    const token = await createPendingSignup(h.redis.redis, noEmail);
-    await post(h, token, { displayName: "Ada", email: "taken@example.com" });
-    const counter = [...h.redis.data.entries()].find(([key]) => key.startsWith("oauth:signup-attempts:"));
-    expect(counter?.[1]).toMatchObject({ value: "1", ttl: 600 });
-  });
-
-  it("lets at most three parallel typed-email attempts reach the database", async () => {
-    const h = await harness({ handlers: [taken] });
-    const token = await createPendingSignup(h.redis.redis, noEmail);
-    const responses = await Promise.all(Array.from({ length: 8 }, (_, index) => post(h, token, { displayName: "Ada", email: `taken${index}@example.com` })));
-    expect(responses.filter((response) => response.statusCode === 409)).toHaveLength(3);
-    expect(responses.filter((response) => response.statusCode === 410)).toHaveLength(5);
-    expect(h.calls.filter((entry) => entry.sql.includes("auth_oauth_create_account"))).toHaveLength(3);
-  });
-
-  it("does not count attempts for a provider-supplied email", async () => {
-    const h = await harness({ handlers: [["auth_oauth_create_account", () => created]] });
-    const token = await createPendingSignup(h.redis.redis, profile);
-    expect((await post(h, token, { displayName: "Ada" })).statusCode).toBe(201);
-    expect([...h.redis.data.keys()].some((key) => key.includes("attempts"))).toBe(false);
-  });
-
-  it("keeps the pending signup after two typed-email conflicts", async () => {
-    const h = await harness({ handlers: [taken] });
-    const token = await createPendingSignup(h.redis.redis, noEmail);
-    for (let attempt = 0; attempt < 2; attempt += 1) await post(h, token, { displayName: "Ada", email: "taken@example.com" });
-    const get = await h.app.inject({ method: "GET", url: "/api/v1/auth/oauth/signup", headers: { cookie: `spark_oauth_signup=${token}` } });
-    expect(get.statusCode).toBe(200);
-  });
 });
 
 describe("rate limits are enforced", () => {
