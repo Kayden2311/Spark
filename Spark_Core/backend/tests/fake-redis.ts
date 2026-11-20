@@ -1,7 +1,7 @@
 import type { Redis } from "ioredis";
 
 /**
- * In-memory Redis with only the commands the OAuth stores use (set with EX, get, getdel, incr, expire). TTLs are
+ * In-memory Redis with only the commands the OAuth stores use (set with EX, get, getdel, del, multi with incr and expire NX). TTLs are
  * recorded, not enforced. With `limiter` it also answers the @fastify/rate-limit Lua command, counting hits per key.
  */
 export function fakeRedis(options: { limiter?: boolean; failGetdel?: boolean } = {}) {
@@ -20,15 +20,31 @@ export function fakeRedis(options: { limiter?: boolean; failGetdel?: boolean } =
       data.delete(key);
       return entry?.value ?? null;
     },
-    incr: async (key: string) => {
-      const next = Number(data.get(key)?.value ?? 0) + 1;
-      data.set(key, { value: String(next), ttl: data.get(key)?.ttl ?? 0 });
-      return next;
-    },
-    expire: async (key: string, ttl: number) => {
-      const entry = data.get(key);
-      if (entry) entry.ttl = ttl;
-      return entry ? 1 : 0;
+    del: async (key: string) => (data.delete(key) ? 1 : 0),
+    // MULTI with INCR and EXPIRE ... NX, the only transaction the OAuth stores use.
+    multi: () => {
+      const steps: Array<() => number> = [];
+      const chain = {
+        incr: (key: string) => {
+          steps.push(() => {
+            const next = Number(data.get(key)?.value ?? 0) + 1;
+            data.set(key, { value: String(next), ttl: data.get(key)?.ttl ?? 0 });
+            return next;
+          });
+          return chain;
+        },
+        expire: (key: string, ttl: number) => {
+          steps.push(() => {
+            const entry = data.get(key);
+            if (!entry || entry.ttl > 0) return 0;
+            entry.ttl = ttl;
+            return 1;
+          });
+          return chain;
+        },
+        exec: async () => steps.map((step) => [null, step()]),
+      };
+      return chain;
     },
   };
   if (options.limiter) {

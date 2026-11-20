@@ -9,6 +9,7 @@ import {
   createPendingSignup,
   discardOAuthState,
   readPendingSignup,
+  recordSignupAttempt,
   safeReturnTo,
   type OAuthStateData,
 } from "../src/modules/oauth/state.js";
@@ -44,6 +45,32 @@ function fakeRedis() {
       const entry = live(key);
       data.delete(key);
       return entry?.value ?? null;
+    }),
+    del: vi.fn(async (key: string) => (data.delete(key) ? 1 : 0)),
+    multi: vi.fn(() => {
+      const steps: Array<() => number> = [];
+      const chain = {
+        incr: (key: string) => {
+          steps.push(() => {
+            const next = Number(live(key)?.value ?? 0) + 1;
+            data.set(key, { value: String(next), expiresAt: live(key)?.expiresAt ?? Infinity });
+            return next;
+          });
+          return chain;
+        },
+        expire: (key: string, ttl: number, mode: string) => {
+          expect(mode).toBe("NX");
+          steps.push(() => {
+            const entry = live(key);
+            if (!entry || entry.expiresAt !== Infinity) return 0;
+            entry.expiresAt = now + ttl * 1000;
+            return 1;
+          });
+          return chain;
+        },
+        exec: async () => steps.map((step) => [null, step()]),
+      };
+      return chain;
     }),
   };
   return {
@@ -209,6 +236,26 @@ describe("pending signup store", () => {
     expect(fake.mock.set).toHaveBeenCalledWith(expect.any(String), expect.any(String), "EX", 600);
     fake.advance(600_001);
     expect(await readPendingSignup(fake.redis, token)).toBeNull();
+  });
+
+  it("counts signup attempts atomically with the ten-minute TTL, and drops the counter with the pending signup", async () => {
+    const fake = fakeRedis();
+    const token = await createPendingSignup(fake.redis, profile);
+    const counterKey = () => [...fake.data.keys()].find((key) => key.startsWith("oauth:signup-attempts:"));
+    expect(await recordSignupAttempt(fake.redis, token)).toBe(1);
+    expect(await recordSignupAttempt(fake.redis, token)).toBe(2);
+    expect(counterKey()).toBeDefined();
+    // The TTL was set by the first increment and is not extended by later ones.
+    fake.advance(599_000);
+    expect(await recordSignupAttempt(fake.redis, token)).toBe(3);
+    fake.advance(2_000);
+    expect(await recordSignupAttempt(fake.redis, token)).toBe(1);
+    expect(await consumePendingSignup(fake.redis, token)).toBeNull();
+    expect(counterKey()).toBeUndefined();
+    const second = await createPendingSignup(fake.redis, profile);
+    await recordSignupAttempt(fake.redis, second);
+    await consumePendingSignup(fake.redis, second);
+    expect(counterKey()).toBeUndefined();
   });
 
   it("validates the token shape before touching Redis", async () => {

@@ -17,7 +17,7 @@ import {
   createPendingSignup,
   discardOAuthState,
   readPendingSignup,
-  recordSignupConflict,
+  recordSignupAttempt,
   safeReturnTo,
 } from "../modules/oauth/state.js";
 import {
@@ -69,8 +69,8 @@ const SETTINGS_FAILURES: ReadonlySet<OAuthFailureCode> = new Set([
 ]);
 
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
-/** Typed-email conflicts a pending signup survives before it is burned. */
-const MAX_EMAIL_CONFLICTS = 3;
+/** Typed-email attempts a pending signup allows before it is burned. */
+const MAX_EMAIL_ATTEMPTS = 3;
 const PRINCIPAL_COLUMNS = "user_id, display_name, avatar_url, email, platform_roles, workspaces, email_verified";
 
 export function isProviderId(value: unknown): value is OAuthProviderId {
@@ -337,6 +337,17 @@ export function registerOAuthRoutes(app: FastifyInstance, options: OAuthRoutesOp
         emailVerified = false;
       }
 
+      // Typed addresses are guessable. Counting before the create call keeps parallel bursts within the cap; an
+      // attempt past it finds the pending signup burned. A successful create consumes the pending signup anyway.
+      let typedAttempt = 0;
+      if (pending.email === null) {
+        typedAttempt = await recordSignupAttempt(redis, token);
+        if (typedAttempt > MAX_EMAIL_ATTEMPTS) {
+          await consumePendingSignup(redis, token);
+          return signupExpired(request, reply);
+        }
+      }
+
       const session = newSessionToken();
       const userAgent = request.headers["user-agent"];
       let row: SignInRow | undefined;
@@ -375,8 +386,8 @@ export function registerOAuthRoutes(app: FastifyInstance, options: OAuthRoutesOp
         case "email_in_use":
           // A typed address is the person's own to change, so the pending signup stays; a provider address is final.
           if (pending.email === null) {
-            // Typed addresses are guessable: after a few conflicts the pending signup is burned.
-            if ((await recordSignupConflict(redis, token)) >= MAX_EMAIL_CONFLICTS) {
+            // The attempt was counted before the create call; the last allowed one burns the pending signup.
+            if (typedAttempt >= MAX_EMAIL_ATTEMPTS) {
               await consumePendingSignup(redis, token);
               clearOAuthCookie(reply, OAUTH_SIGNUP_COOKIE);
             }

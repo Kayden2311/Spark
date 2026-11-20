@@ -335,8 +335,33 @@ describe("signup confirmation", () => {
     const fourth = await post(h, token, { displayName: "Ada", email: "another@example.com" });
     expect(fourth.statusCode).toBe(410);
     expect(fourth.json()).toMatchObject({ code: "signup_expired" });
-    expect([...h.redis.data.keys()].some((key) => key.startsWith("oauth:signup:") && !key.includes("attempts"))).toBe(false);
+    // Both the pending record and its counter are gone.
+    expect([...h.redis.data.keys()].filter((key) => key.startsWith("oauth:signup"))).toEqual([]);
     expect(h.calls.filter((entry) => entry.sql.includes("auth_oauth_create_account"))).toHaveLength(3);
+  });
+
+  it("gives the attempt counter the ten-minute TTL", async () => {
+    const h = await harness({ handlers: [taken] });
+    const token = await createPendingSignup(h.redis.redis, noEmail);
+    await post(h, token, { displayName: "Ada", email: "taken@example.com" });
+    const counter = [...h.redis.data.entries()].find(([key]) => key.startsWith("oauth:signup-attempts:"));
+    expect(counter?.[1]).toMatchObject({ value: "1", ttl: 600 });
+  });
+
+  it("lets at most three parallel typed-email attempts reach the database", async () => {
+    const h = await harness({ handlers: [taken] });
+    const token = await createPendingSignup(h.redis.redis, noEmail);
+    const responses = await Promise.all(Array.from({ length: 8 }, (_, index) => post(h, token, { displayName: "Ada", email: `taken${index}@example.com` })));
+    expect(responses.filter((response) => response.statusCode === 409)).toHaveLength(3);
+    expect(responses.filter((response) => response.statusCode === 410)).toHaveLength(5);
+    expect(h.calls.filter((entry) => entry.sql.includes("auth_oauth_create_account"))).toHaveLength(3);
+  });
+
+  it("does not count attempts for a provider-supplied email", async () => {
+    const h = await harness({ handlers: [["auth_oauth_create_account", () => created]] });
+    const token = await createPendingSignup(h.redis.redis, profile);
+    expect((await post(h, token, { displayName: "Ada" })).statusCode).toBe(201);
+    expect([...h.redis.data.keys()].some((key) => key.includes("attempts"))).toBe(false);
   });
 
   it("keeps the pending signup after two typed-email conflicts", async () => {
@@ -360,6 +385,14 @@ describe("rate limits are enforced", () => {
     expect(isCleared(over, "spark_oauth")).toBe(true);
     expect(isCleared(over, "spark_oauth_signup")).toBe(true);
     expect(h.redis.data.size).toBe(20);
+  });
+
+  it("treats HEAD like GET when a start is rate limited", async () => {
+    const h = await limited();
+    for (let index = 0; index < 20; index += 1) await h.app.inject({ method: "HEAD", url: "/api/v1/auth/oauth/google/start" });
+    const over = await h.app.inject({ method: "HEAD", url: "/api/v1/auth/oauth/google/start" });
+    expect(over.statusCode).toBe(302);
+    expect(over.headers.location).toBe(`${APP}/login?oauth_error=rate_limited`);
   });
 
   it("answers the 31st callback within the window with a redirect to the login page", async () => {

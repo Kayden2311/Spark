@@ -48,7 +48,7 @@ export function oauthRouteConfig(method: string, url: string): { rateLimit?: Non
 
 /** Start and callback are browser navigations: a refusal must land on the login page, not on a JSON problem page. */
 export function isOAuthRedirectRoute(method: string, routeUrl: string | undefined): boolean {
-  return method === "GET" && (routeUrl === OAUTH_START_PATH || routeUrl === OAUTH_CALLBACK_PATH);
+  return (method === "GET" || method === "HEAD") && (routeUrl === OAUTH_START_PATH || routeUrl === OAUTH_CALLBACK_PATH);
 }
 
 /** Request URL for logs: the query of OAuth routes carries the provider's code and the state, so it is dropped. */

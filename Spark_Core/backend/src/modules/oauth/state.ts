@@ -15,7 +15,7 @@ export interface OAuthStateData {
 }
 
 /** The only Redis commands these stores use, so tests can inject a small fake. */
-type OAuthRedis = Pick<Redis, "set" | "get" | "getdel" | "incr" | "expire">;
+type OAuthRedis = Pick<Redis, "set" | "get" | "getdel" | "del" | "multi">;
 
 function sha256Hex(value: string): string {
   return createHash("sha256").update(value).digest("hex");
@@ -110,19 +110,23 @@ export async function readPendingSignup(redis: OAuthRedis, token: string): Promi
 }
 
 /**
- * Counts one rejected typed-email attempt against a pending signup (sibling key, same ten-minute TTL) and returns
- * the number so far. The caller burns the pending signup once the count reaches its limit.
+ * Counts one typed-email attempt against a pending signup (sibling key, same ten-minute TTL) and returns the number
+ * so far. Increment and TTL happen in one transaction, so the counter cannot outlive its TTL; callers count before
+ * they act, so parallel requests cannot exceed the cap.
  */
-export async function recordSignupConflict(redis: OAuthRedis, token: string): Promise<number> {
+export async function recordSignupAttempt(redis: OAuthRedis, token: string): Promise<number> {
   const key = signupAttemptsKey(sha256Hex(token));
-  const count = await redis.incr(key);
-  if (count === 1) await redis.expire(key, TTL_SECONDS);
+  const results = await redis.multi().incr(key).expire(key, TTL_SECONDS, "NX").exec();
+  const count = results?.[0]?.[1];
+  if (typeof count !== "number") throw new Error("Could not count the signup attempt");
   return count;
 }
 
 export async function consumePendingSignup(redis: OAuthRedis, token: string): Promise<NormalizedProfile | null> {
   if (!HEX64.test(token)) return null;
-  const profile = parseJson(await redis.getdel(signupKey(sha256Hex(token))));
+  const hash = sha256Hex(token);
+  const profile = parseJson(await redis.getdel(signupKey(hash)));
+  await redis.del(signupAttemptsKey(hash));
   return isProfile(profile) ? profile : null;
 }
 
