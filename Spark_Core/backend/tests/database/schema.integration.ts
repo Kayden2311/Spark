@@ -6937,9 +6937,13 @@ describe("Community reports and moderation", () => {
     const comment = await plantComment(host, pub, post, moderator.id);
     const postReport = (await reportContent(reporter, "post", post, "spam")).report_id;
     const commentReport = (await reportContent(reporter, "comment", comment, "spam")).report_id;
-    for (const [kind, target] of [["post", post], ["comment", comment]] as const) for (const action of ["dismiss", "restore"]) {
-      expect(await moderateContent(moderator, kind, target, action)).toEqual(refusedModeration("own_content"));
+    for (const [kind, target] of [["post", post], ["comment", comment]] as const) {
+      expect(await moderateContent(moderator, kind, target, "dismiss")).toEqual(refusedModeration("own_content"));
+      expect(await moderateContent(moderator, kind, target, "restore")).toEqual({ outcome: "unchanged", moderation_status: "visible", reports_closed: 0 });
     }
+    const written = async (who: Account) => Object.fromEntries((await asSession(who.token, queueCall, [pub])).rows.map((row) => [row.target_kind, row.viewer_is_author]));
+    expect(await written(moderator)).toEqual({ post: true, comment: true });
+    expect(await written(other)).toEqual({ post: false, comment: false });
     expect((await reportsOn(post)).map((row) => [row.id, row.status])).toEqual([[postReport, "open"]]);
     expect((await reportsOn(comment)).map((row) => [row.id, row.status])).toEqual([[commentReport, "open"]]);
     expect(await moderationOn(post)).toEqual([]);
@@ -6947,6 +6951,10 @@ describe("Community reports and moderation", () => {
     expect(await moderateContent(moderator, "comment", comment, "hide")).toEqual({ outcome: "ok", moderation_status: "hidden", reports_closed: 1 });
     expect(await moderateContent(moderator, "comment", comment, "restore")).toEqual(refusedModeration("own_content"));
     expect(await commentRow(comment)).toMatchObject({ moderation_status: "hidden" });
+    // A report that arrives afterwards is not theirs to close by hiding it once more.
+    const late = (await reportContent(other, "comment", comment, "spam")).report_id;
+    expect(await moderateContent(moderator, "comment", comment, "hide")).toEqual({ outcome: "unchanged", moderation_status: "hidden", reports_closed: 0 });
+    expect((await reportsOn(comment)).find((row) => row.id === late)).toMatchObject({ status: "open" });
     // Another moderator can do both.
     expect((await moderateContent(other, "comment", comment, "restore")).outcome).toBe("ok");
     expect((await moderateContent(other, "post", post, "dismiss")).outcome).toBe("ok");
@@ -7042,15 +7050,15 @@ describe("Community reports and moderation", () => {
     const result = await asSession(moderator.token, queueCall, [pub]);
     const columns = result.fields.map((field) => field.name);
     expect(columns).toEqual(["target_kind", "target_id", "post_id", "post_title", "excerpt", "author_name", "moderation_status", "open_reports", "reasons", "latest_details",
-      "first_reported_at", "last_reported_at"]);
+      "first_reported_at", "last_reported_at", "viewer_is_author"]);
     expect(columns.some((name) => name.includes("reporter"))).toBe(false);
     for (const who of reporters) expect(JSON.stringify(result.rows)).not.toContain(who.id);
     const timeless = (rows: Record<string, unknown>[]) => rows.map((row) => Object.fromEntries(Object.entries(row).filter(([key]) => !key.endsWith("_reported_at"))));
     expect(timeless(result.rows)).toEqual([
       { target_kind: "comment", target_id: comment, post_id: other, post_title: "Other post", excerpt: "Reported comment", author_name: "Queue author", moderation_status: "visible",
-        open_reports: "1", reasons: [{ reason: "off_topic", count: 1 }], latest_details: ["Not about the post"] },
+        open_reports: "1", reasons: [{ reason: "off_topic", count: 1 }], latest_details: ["Not about the post"], viewer_is_author: false },
       { target_kind: "post", target_id: post, post_id: post, post_title: "Reported post", excerpt: "b".repeat(400), author_name: "Queue author", moderation_status: "visible",
-        open_reports: "5", reasons: [{ reason: "spam", count: 3 }, { reason: "harassment", count: 2 }], latest_details: ["Fifth detail", "Fourth detail", "Third detail"] },
+        open_reports: "5", reasons: [{ reason: "spam", count: 3 }, { reason: "harassment", count: 2 }], latest_details: ["Fifth detail", "Fourth detail", "Third detail"], viewer_is_author: false },
     ]);
     const [newest, oldest] = result.rows as { first_reported_at: Date; last_reported_at: Date }[];
     expect(newest!.last_reported_at.getTime()).toBeGreaterThan(oldest!.last_reported_at.getTime());
@@ -7103,6 +7111,10 @@ describe("Community reports and moderation", () => {
     // Hiding it is fine; bringing it back again is not theirs to decide.
     expect(await decide(reports.post, "hide")).toBe("ok");
     expect(await decide(reports.post, "show_again")).toBe("own_content");
+    // Neither is a report that arrived since, by hiding it once more.
+    const late = await report(host.owner, "post", post);
+    expect(await decide(late, "hide")).toBe("own_content");
+    expect((await reportsOn(post)).find((row) => row.id === late)).toMatchObject({ status: "open" });
     expect(await postRow(post)).toMatchObject({ moderation_status: "hidden_by_staff", version: 2 });
   });
 

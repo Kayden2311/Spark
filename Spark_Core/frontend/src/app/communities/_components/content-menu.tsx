@@ -36,7 +36,7 @@ export function ContentMenu({ viewer, moderation, onEdit, onDelete, onReport, on
   const menuId = useId();
 
   const items: Item[] = [];
-  if (viewer.canEdit && onEdit) items.push({ label: "Edit", run: onEdit });
+  if (viewer.canEdit && moderation === "visible" && onEdit) items.push({ label: "Edit", run: onEdit });
   if (viewer.canDelete && onDelete) items.push({ label: "Delete", run: onDelete });
   if (viewer.canReport && !viewer.reported && onReport) items.push({ label: "Report", run: onReport });
   if (viewer.reported && onReport) items.push({ label: REPORTED_LABEL, run: () => undefined, disabled: true });

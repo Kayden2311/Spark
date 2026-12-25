@@ -449,7 +449,7 @@ describe("community manage page", () => {
 const REPORTS = "/api/v1/communities/c-northstar/reports";
 
 const queueItem = (overrides: Record<string, unknown> = {}, target: Record<string, unknown> = {}) => ({
-  target: { kind: "post", id: "p1", postId: "p1", title: "Buy cheap watches", excerpt: "Click here for deals", authorName: "Sam Spammer", moderation: "visible", ...target },
+  target: { kind: "post", id: "p1", postId: "p1", title: "Buy cheap watches", excerpt: "Click here for deals", authorName: "Sam Spammer", moderation: "visible", isAuthor: false, ...target },
   openReports: 3,
   reasons: [{ reason: "spam", count: 2 }, { reason: "off_topic", count: 1 }],
   latestDetails: ["Looks like an ad"],
@@ -574,6 +574,17 @@ describe("community manage page: Reports tab", () => {
     expect(screen.getByRole("link", { name: "Buy cheap watches" })).toBeInTheDocument();
     expect(screen.queryByText("Hidden")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Hide post by Sam Spammer" })).toBeInTheDocument();
+  });
+
+  it("leaves the decision about what the moderator wrote to another one", async () => {
+    serveReports(manager(), [
+      queueItem({}, { isAuthor: true }),
+      queueItem({}, { kind: "comment", id: "m1", moderation: "hidden", isAuthor: true }),
+    ]);
+    render(<ManageCommunity slug="northstar-founders" />);
+    await openTab("Reports");
+    expect(await screen.findAllByText("You wrote this, so another moderator decides about the reports.")).toHaveLength(2);
+    expect(within(screen.getByRole("list", { name: "Open reports" })).getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["Hide post by Sam Spammer"]);
   });
 
   it("leaves what Spark staff hid to them, but lets the moderator close its reports", async () => {

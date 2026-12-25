@@ -116,18 +116,21 @@ export function ReportsTab({ context }: { context: ManageContext }) {
                       ))}
                     </ul>
                   )}
+                  {target.isAuthor && <p className="spReportContext">You wrote this, so another moderator decides about the reports.</p>}
                   {last && <p className="spReportWhen"><time dateTime={item.lastReportedAt} title={formatDate(item.lastReportedAt) ?? undefined}>{`Last reported ${last}`}</time></p>}
                 </div>
                 <div className="spReportActions">
-                  <button
-                    aria-label={`Keep ${target.kind} by ${target.authorName}`}
-                    className="spBtn spBtnSecondary spBtnSm"
-                    onClick={() => setDeciding({ item, action: "dismiss" })}
-                    type="button"
-                  >
-                    Keep
-                  </button>
-                  {target.moderation !== "hidden_by_staff" && (
+                  {!target.isAuthor && (
+                    <button
+                      aria-label={`Keep ${target.kind} by ${target.authorName}`}
+                      className="spBtn spBtnSecondary spBtnSm"
+                      onClick={() => setDeciding({ item, action: "dismiss" })}
+                      type="button"
+                    >
+                      Keep
+                    </button>
+                  )}
+                  {(target.moderation === "visible" || (target.moderation === "hidden" && !target.isAuthor)) && (
                     <button
                       aria-label={`${hidden ? "Restore" : "Hide"} ${target.kind} by ${target.authorName}`}
                       className="spBtn spBtnPrimary spBtnSm"

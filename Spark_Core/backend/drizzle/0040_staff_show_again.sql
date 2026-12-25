@@ -3,6 +3,7 @@
 --   again" on a resolved one, so someone with an old page open undid a colleague's decision to hide.
 -- * The workspace and the community are locked first, as every other content function does. Before, a decision and people
 --   joining or leaving the community could wait for each other, and PostgreSQL ended one of them.
+-- * Staff who wrote the content no longer close reports that arrive after they hid it, by hiding it once more.
 -- * A role revoked while the decision waited for a lock is a missing role, not a database error.
 -- Outcomes: ok; not_found; already_closed; not_hidden (show_again only: staff do not hide it, or the report is not
 -- resolved); own_content. moderation_actions and the audit log record show_again as restore.
@@ -39,7 +40,8 @@ BEGIN
   ELSIF report.status NOT IN ('open','reviewing') THEN
     RETURN 'already_closed';
   END IF;
-  IF p_action <> 'hide' AND author IS NOT DISTINCT FROM actor THEN RETURN 'own_content'; END IF;
+  -- Hiding what staff hide already only closes reports, so that is not the author's either.
+  IF author IS NOT DISTINCT FROM actor AND (p_action <> 'hide' OR current_status = 'hidden_by_staff') THEN RETURN 'own_content'; END IF;
   IF p_action <> 'dismiss_report' THEN
     UPDATE spark.posts SET moderation_status = CASE p_action WHEN 'hide' THEN 'hidden_by_staff' ELSE 'visible' END, version = version + 1
       WHERE id = report.post_id AND tenant_id = report.tenant_id;

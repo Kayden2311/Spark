@@ -90,6 +90,8 @@ export interface ReportQueueItem {
     excerpt: string;
     authorName: string;
     moderation: Moderation;
+    /** The viewer wrote it: they may hide it, and another moderator decides the rest. */
+    isAuthor: boolean;
   };
   openReports: number;
   reasons: Array<{ reason: string; count: number }>;

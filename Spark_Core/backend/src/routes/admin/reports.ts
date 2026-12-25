@@ -136,7 +136,7 @@ const hoursOrNull = (value: string | null | undefined) => (value === null || val
 
 const resolveAnswer = answers("staff_resolve_report", ["ok"], {
   not_found: [404, "Not Found", "report_not_found", "Report does not exist."],
-  own_content: [403, "Forbidden", "own_content", "You wrote this, so another staff member has to decide. You can still hide it."],
+  own_content: [403, "Forbidden", "own_content", "You wrote this, so another staff member has to decide."],
   already_closed: [409, "Conflict", "report_already_closed", "This report has already been resolved or dismissed."],
   not_hidden: [409, "Conflict", "not_hidden", "Staff do not hide this content any more, so there is nothing to show again."],
 });

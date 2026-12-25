@@ -66,6 +66,7 @@ const queueResponse = {
               excerpt: { type: "string" },
               authorName: { type: "string" },
               moderation: { type: "string" },
+              isAuthor: { type: "boolean" },
             },
           },
           openReports: { type: "integer" },
@@ -81,7 +82,7 @@ const queueResponse = {
 
 const hiddenByStaff: Mapped = [403, "Forbidden", "hidden_by_staff", "Spark staff hid this, so only they can show it again."];
 const ownReport: Mapped = [409, "Conflict", "own_content", "You cannot report your own content."];
-const ownDecision: Mapped = [403, "Forbidden", "own_content", "You wrote this, so another moderator has to decide. You can still hide it."];
+const ownDecision: Mapped = [403, "Forbidden", "own_content", "You wrote this, so another moderator has to decide."];
 
 interface QueueRow {
   target_kind: string;
@@ -96,13 +97,14 @@ interface QueueRow {
   latest_details: string[];
   first_reported_at: Date | string;
   last_reported_at: Date | string;
+  viewer_is_author: boolean;
 }
 
 const iso = (value: Date | string) => new Date(value).toISOString();
 
 // Explicit columns and an explicit mapping: nothing but these fields can reach a response.
 const QUEUE_SQL = `SELECT target_kind, target_id, post_id, post_title, excerpt, author_name, moderation_status, open_reports, reasons,
-  latest_details, first_reported_at, last_reported_at FROM spark.community_report_queue($1::uuid)`;
+  latest_details, first_reported_at, last_reported_at, viewer_is_author FROM spark.community_report_queue($1::uuid)`;
 
 const targets = [
   { kind: "post", path: "posts/:postId", idParam: "postId", params: postParams, notFound: postNotFound },
@@ -155,7 +157,7 @@ export function registerModerationRoutes(app: FastifyInstance, guard: MemberGuar
       {
         config: MUTATION_RATE_LIMIT,
         schema: {
-          description: `Hides or restores a ${kind}, or dismisses its open reports. Needs an owner or moderator role in the community; what Spark staff hid (hidden_by_staff) only they restore, and one's own content (own_content) can only be hidden. The answer carries the target's new version.`,
+          description: `Hides or restores a ${kind}, or dismisses its open reports. Needs an owner or moderator role in the community; what Spark staff hid (hidden_by_staff) only they restore, and reports on one's own content and its return are for another moderator (own_content). The answer carries the target's new version.`,
           params,
           querystring: noQuery,
           body: moderationBody,
@@ -217,6 +219,7 @@ export function registerModerationRoutes(app: FastifyInstance, guard: MemberGuar
             excerpt: row.excerpt,
             authorName: row.author_name,
             moderation: row.moderation_status,
+            isAuthor: row.viewer_is_author,
           },
           openReports: Number(row.open_reports),
           reasons: row.reasons.map((r) => ({ reason: r.reason, count: Number(r.count) })),
