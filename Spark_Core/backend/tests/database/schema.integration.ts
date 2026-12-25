@@ -1,6 +1,6 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import { mkdtemp, mkdir, readFile, readdir, writeFile, rm } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -11,6 +11,8 @@ import { DEADLINES_SQL } from "../../src/routes/workspace/schedule.js";
 
 const namespace = `spark_test_${randomUUID().replaceAll("-", "")}`;
 const journal = `${namespace}_journal`;
+// Advisory locks belong to the whole database, so each run takes its own class and several suites can run at once.
+const scheduledJobsLock = randomInt(1_000_000, 2 ** 31);
 const owner = new pg.Client({ connectionString: localConnection("MIGRATION_DATABASE_URL"), connectionTimeoutMillis: 5000 });
 const runtime = new pg.Pool({ connectionString: localConnection("DATABASE_URL"), max: 1, connectionTimeoutMillis: 5000 });
 const authRuntime = new pg.Pool({ connectionString: localConnection("AUTH_DATABASE_URL"), max: 1, connectionTimeoutMillis: 5000 });
@@ -455,7 +457,8 @@ beforeAll(async () => {
   for (const file of (await readdir(resolve("drizzle"))).filter((name) => name.endsWith(".sql"))) {
     const sql = (await readFile(resolve("drizzle", file), "utf8")).replace(/\bspark\b/gu, namespace)
       .replaceAll(`${namespace}.user_id`, "spark.user_id").replaceAll(`${namespace}.tenant_id`, "spark.tenant_id")
-      .replaceAll(`${namespace}.session_token_hash`, "spark.session_token_hash");
+      .replaceAll(`${namespace}.session_token_hash`, "spark.session_token_hash")
+      .replaceAll("advisory_xact_lock(7301,", `advisory_xact_lock(${scheduledJobsLock},`);
     await writeFile(join(folder, file), sql);
   }
   // The fixtures are written at the pre-M2 schema (through 0016) so the later migrations run over existing data.
@@ -508,7 +511,7 @@ afterAll(async () => {
     await owner.query(`DROP SCHEMA IF EXISTS "${journal}" CASCADE`);
   } finally {
     await owner.end();
-    if (folder && resolve(folder).startsWith(resolve(tmpdir()) + "\\") && folder.includes("spark-migration-test-")) await rm(folder, { recursive: true, force: true });
+    if (folder && resolve(folder).startsWith(resolve(tmpdir()) + sep) && folder.includes("spark-migration-test-")) await rm(folder, { recursive: true, force: true });
   }
 });
 
@@ -527,7 +530,7 @@ describe("Local PostgreSQL schema", () => {
     await applyMigrations(owner, folder, namespace, journal);
     await owner.query("SET ROLE spark_owner");
     const result = await owner.query(`SELECT count(*)::integer AS count FROM "${journal}".__drizzle_migrations`);
-    expect(result.rows[0].count).toBe(40);
+    expect(result.rows[0].count).toBe((await readdir(resolve("drizzle"))).filter((name) => name.endsWith(".sql")).length);
     const file = join(folder,"0001_integrity.sql"), original = await readFile(file,"utf8");
     try {
       await writeFile(file,original+"\n-- changed\n");
@@ -655,10 +658,12 @@ describe("Local PostgreSQL schema", () => {
       await owner.query(`INSERT INTO ${table("issues")} (id,tenant_id,project_id,number,title,status_id,reporter_user_id) VALUES ($1,$2,$3,501,'First',$4,$5)`,[firstIssue,tenantA,projectA,statusA,userA]);
       await owner.query(`INSERT INTO ${table("issue_events")} (tenant_id,project_id,issue_id,actor_user_id,event_type,from_version,to_version,changes) VALUES ($1,$2,$3,$4,'created',0,1,'{}')`,[tenantA,projectA,firstIssue,userA]);
       await owner.query(`INSERT INTO ${table("outbox_events")} (tenant_id,event_type,aggregate_type,aggregate_id,aggregate_version,payload) VALUES ($1,'issue.created','issue',$2,1,'{}')`,[tenantA,firstIssue]);
-      const competing = second.query(`INSERT INTO ${table("issues")} (id,tenant_id,project_id,number,title,status_id,reporter_user_id) VALUES ($1,$2,$3,502,'Second',$4,$5)`,[secondIssue,tenantA,projectA,statusA,userA]);
-      await new Promise(resolve=>setTimeout(resolve,50));
+      const secondPid = await backendPid(second);
+      // Expected before the COMMIT that causes it: a refusal nobody listens for yet fails the whole run.
+      const refused = expect(second.query(`INSERT INTO ${table("issues")} (id,tenant_id,project_id,number,title,status_id,reporter_user_id) VALUES ($1,$2,$3,502,'Second',$4,$5)`,[secondIssue,tenantA,projectA,statusA,userA])).rejects.toMatchObject({code:"23514"});
+      expect(await waitUntilBlocked(secondPid)).toBe(true);
       await owner.query("COMMIT");
-      await expect(competing).rejects.toMatchObject({code:"23514"});
+      await refused;
       await second.query("ROLLBACK");
 
     } finally { try { await second.query("ROLLBACK"); } catch {} await second.end(); }
@@ -5281,13 +5286,13 @@ describe("Scheduled emails", () => {
     const first = await connect(), second = await connect();
     try {
       await first.query("BEGIN");
-      expect((await first.query("SELECT pg_try_advisory_xact_lock(7301, hashtext('due_reminders')) AS held")).rows[0].held).toBe(true);
+      expect((await first.query(`SELECT pg_try_advisory_xact_lock(${scheduledJobsLock}, hashtext('due_reminders')) AS held`)).rows[0].held).toBe(true);
       // The lock is held elsewhere: no enumeration (A and B get no row), but the pending row is still claimed.
       const during = (await second.query(claimSql, ["due_reminders", "2026-11-03T08:00:00Z", randomUUID(), 50, 60])).rows as Claimed[];
       expect(during.filter((row) => [a.id, b.id, c.id].includes(row.user_id)).map((row) => row.user_id)).toEqual([c.id]);
       expect(await ledger([a, b], "due_reminders")).toEqual([]);
       // Another job is not blocked by this lock.
-      expect((await second.query("SELECT pg_try_advisory_xact_lock(7301, hashtext('weekly_digest')) AS free")).rows[0].free).toBe(true);
+      expect((await second.query(`SELECT pg_try_advisory_xact_lock(${scheduledJobsLock}, hashtext('weekly_digest')) AS free`)).rows[0].free).toBe(true);
       await first.query("ROLLBACK");
       // Released with the transaction: the next claim enumerates.
       const after = (await second.query(claimSql, ["due_reminders", "2026-11-03T08:00:10Z", randomUUID(), 50, 60])).rows as Claimed[];

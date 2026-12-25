@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { apiOrigin } from "./src/app/_lib/api-origin";
 
 const nextConfig: NextConfig = {
   // Next.js dev only trusts localhost by default; the documented local URL is http://127.0.0.1:3000.
@@ -10,7 +11,7 @@ const nextConfig: NextConfig = {
     return [
       {
         source: "/api/:path*",
-        destination: "http://127.0.0.1:4000/api/:path*",
+        destination: `${apiOrigin()}/api/:path*`,
       },
     ];
   },
