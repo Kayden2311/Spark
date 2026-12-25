@@ -1,10 +1,12 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { PoolClient } from "pg";
 
-import { formatEtag, parseIfMatch } from "../../modules/work/domain/etag.js";
-import { problem } from "../responses.js";
-import { MUTATION_RATE_LIMIT, expectOutcome } from "../session-guard.js";
-import { preconditionFailed, preconditionRequired, type MemberGuard } from "./guard.js";
+import { formatEtag } from "../../modules/work/domain/etag.js";
+import { answers, type Answers } from "../outcomes.js";
+import { problem, projectNotFound, sprintNotFound, type Mapped } from "../responses.js";
+import { idsIn, nullableDate, nullableString, nullableUuid, uuid } from "../schemas.js";
+import { MUTATION_RATE_LIMIT } from "../session-guard.js";
+import { preconditionFailed, requireVersion, type MemberGuard } from "./guard.js";
 import {
   milestoneResponse,
   phaseResponse,
@@ -59,7 +61,6 @@ export interface Plan {
   version: number;
 }
 
-const nullableString = { type: ["string", "null"] } as const;
 const nullableNumber = { type: ["number", "null"] } as const;
 const nullableInteger = { type: ["integer", "null"] } as const;
 
@@ -208,21 +209,12 @@ async function columnOccupancy(client: PoolClient, projectId: string, statusId: 
 
 // ---------- Request schemas ----------
 
-const uuid = { type: "string", format: "uuid" } as const;
-const nullableUuid = { type: ["string", "null"], format: "uuid" } as const;
 const date = { type: "string", format: "date" } as const;
-const nullableDate = { type: ["string", "null"], format: "date" } as const;
 
-const params = (...names: string[]) => ({
-  type: "object",
-  required: names,
-  properties: Object.fromEntries(names.map((name) => [name, uuid])),
-  additionalProperties: false,
-});
-const projectParams = params("projectId");
-const sprintParams = params("sprintId");
-const milestoneParams = params("milestoneId");
-const statusParams = params("projectId", "statusId");
+const projectParams = idsIn("projectId");
+const sprintParams = idsIn("sprintId");
+const milestoneParams = idsIn("milestoneId");
+const statusParams = idsIn("projectId", "statusId");
 
 // Text limits here only bound the payload; the database trims and enforces the real limits (sprint name
 // 1-80, goal 500, milestone name 80, column name 40, reasons 200). Fastify's validator strips unknown keys
@@ -368,53 +360,46 @@ interface SwitchBody {
 
 // ---------- Outcomes ----------
 
-type Mapped = [number, string, string, string];
-
 const forbidden: Mapped = [403, "Forbidden", "insufficient_role", "Only owners, admins and the project lead can change the plan."];
-const projectNotFound: Mapped = [404, "Not Found", "project_not_found", "Project does not exist."];
-const sprintNotFound: Mapped = [404, "Not Found", "sprint_not_found", "Sprint does not exist."];
 const milestoneNotFound: Mapped = [404, "Not Found", "milestone_not_found", "Milestone does not exist."];
 const statusNotFound: Mapped = [404, "Not Found", "status_not_found", "Column does not exist."];
 
-// Outcome -> [status, title, code, detail]; an outcome missing from a table must be allowed explicitly or the route throws.
-const projectOutcomes: Record<string, Mapped> = { not_found: projectNotFound, forbidden };
-const sprintOutcomes: Record<string, Mapped> = {
+const createSprintAnswer = answers("ws_create_sprint", ["ok"], { not_found: projectNotFound, forbidden });
+const updateSprintAnswer = answers("ws_update_sprint", ["ok", "version_mismatch"], {
   not_found: sprintNotFound,
   forbidden,
   not_editable: [409, "Conflict", "sprint_not_editable", "Only a planned sprint can change its dates, and a finished sprint cannot change."],
+});
+const startSprintAnswer = answers("ws_start_sprint", ["ok", "version_mismatch"], {
+  not_found: sprintNotFound,
+  forbidden,
   already_active: [409, "Conflict", "sprint_already_active", "Another sprint is already active in this project. Complete it first."],
   not_planned: [409, "Conflict", "sprint_not_planned", "Only a planned sprint can be started."],
   missing_dates: [409, "Conflict", "sprint_missing_dates", "Set the sprint's start and end dates before starting it."],
+});
+const completeSprintAnswer = answers("ws_complete_sprint", ["ok", "version_mismatch"], {
+  not_found: sprintNotFound,
+  forbidden,
   not_active: [409, "Conflict", "sprint_not_active", "Only the active sprint can be completed."],
   invalid_carry_target: [422, "Unprocessable Content", "invalid_carry_target", "Unfinished work can only move to a planned sprint of this project."],
-};
-const milestoneOutcomes: Record<string, Mapped> = { not_found: milestoneNotFound, forbidden };
-const statusOutcomes: Record<string, Mapped> = {
+});
+const savePhasesAnswer = answers("ws_save_phases", ["ok", "version_mismatch"], { not_found: projectNotFound, forbidden });
+const rebaselineAnswer = answers("ws_rebaseline_project", ["ok", "version_mismatch"], { not_found: projectNotFound, forbidden });
+const createMilestoneAnswer = answers("ws_create_milestone", ["ok"], { not_found: projectNotFound, forbidden });
+const updateMilestoneAnswer = answers("ws_update_milestone", ["ok", "version_mismatch"], { not_found: milestoneNotFound, forbidden });
+// "wip_below_occupancy" goes on: its detail says how many cards the column holds.
+const updateStatusAnswer = answers("ws_update_status", ["ok", "version_mismatch", "wip_below_occupancy"], {
   not_found: statusNotFound,
   forbidden,
   name_taken: [409, "Conflict", "name_taken", "Another column in this project already has that name."],
-};
-const switchOutcomes: Record<string, Mapped> = {
+});
+const switchAnswer = answers("ws_switch_methodology", ["ok", "version_mismatch"], {
   not_found: projectNotFound,
   forbidden,
   same_methodology: [409, "Conflict", "same_methodology", "The project already uses that methodology."],
   active_sprint: [409, "Conflict", "active_sprint", "Complete the active sprint before switching methodology."],
   wip_below_occupancy: [409, "Conflict", "wip_below_occupancy", "A column's WIP limit is below the cards it would hold."],
-};
-
-/** The If-Match version, or undefined after replying 428/400. */
-function requireVersion(request: FastifyRequest, reply: FastifyReply): number | undefined {
-  const expected = parseIfMatch(request.headers["if-match"]);
-  if (expected === null) {
-    void preconditionRequired(request, reply);
-    return undefined;
-  }
-  if (expected === "invalid") {
-    void problem(request, reply, 400, "Bad Request", "invalid_if_match", "If-Match must be a single strong entity tag such as \"v1\".");
-    return undefined;
-  }
-  return expected;
-}
+});
 
 type Written<T> = { mapped: Mapped } | { value: T; stale: boolean };
 
@@ -489,9 +474,8 @@ function registerSprintRoutes(app: FastifyInstance, guard: MemberGuard): void {
           [request.params.projectId, body.name, body.goal ?? null, body.startsOn ?? null, body.endsOn ?? null],
         );
         const row = created.rows[0];
-        const mapped = row ? projectOutcomes[row.outcome] : undefined;
-        if (mapped) return { mapped };
-        expectOutcome(row?.outcome, "ok");
+        const answer = createSprintAnswer(row?.outcome);
+        if (answer.refused) return { mapped: answer.refused };
         const sprint = row?.sprint_id ? await readSprint(client, row.sprint_id) : null;
         if (!sprint) throw new Error("Created sprint is not readable");
         return { sprint };
@@ -507,6 +491,7 @@ function registerSprintRoutes(app: FastifyInstance, guard: MemberGuard): void {
   const sprintCommand = async <Row extends { outcome: string }>(
     request: FastifyRequest<{ Params: { sprintId: string } }>,
     reply: FastifyReply,
+    readAnswer: Answers<"ok" | "version_mismatch">,
     command: (client: PoolClient, expected: number) => Promise<Row | undefined>,
   ): Promise<Written<{ sprint: Sprint; row: Row }> | undefined> => {
     const member = await guard.authenticate(request, reply);
@@ -515,12 +500,11 @@ function registerSprintRoutes(app: FastifyInstance, guard: MemberGuard): void {
     if (expected === undefined) return undefined;
     return guard.run(request, reply, member, async (client) => {
       const row = await command(client, expected);
-      const mapped = row ? sprintOutcomes[row.outcome] : undefined;
-      if (mapped) return { mapped };
-      expectOutcome(row?.outcome, "ok", "version_mismatch");
+      const answer = readAnswer(row?.outcome);
+      if (answer.refused) return { mapped: answer.refused };
       const sprint = await readSprint(client, request.params.sprintId);
       if (!sprint || !row) return { mapped: sprintNotFound };
-      return { value: { sprint, row }, stale: row.outcome === "version_mismatch" };
+      return { value: { sprint, row }, stale: answer.outcome === "version_mismatch" };
     });
   };
 
@@ -533,7 +517,7 @@ function registerSprintRoutes(app: FastifyInstance, guard: MemberGuard): void {
     "/api/v1/sprints/:sprintId",
     { config: MUTATION_RATE_LIMIT, schema: { params: sprintParams, body: patchSprintBody, response: { 200: sprintResponse } } },
     async (request, reply) => {
-      const result = await sprintCommand(request, reply, async (client, expected) =>
+      const result = await sprintCommand(request, reply, updateSprintAnswer, async (client, expected) =>
         (await client.query<{ outcome: string }>("SELECT outcome FROM spark.ws_update_sprint($1, $2, $3)", [request.params.sprintId, expected, JSON.stringify(request.body)])).rows[0]);
       return sendSprint(request, reply, result);
     },
@@ -543,7 +527,7 @@ function registerSprintRoutes(app: FastifyInstance, guard: MemberGuard): void {
     "/api/v1/sprints/:sprintId/start",
     { config: MUTATION_RATE_LIMIT, schema: { params: sprintParams, response: { 200: sprintResponse } } },
     async (request, reply) => {
-      const result = await sprintCommand(request, reply, async (client, expected) =>
+      const result = await sprintCommand(request, reply, startSprintAnswer, async (client, expected) =>
         (await client.query<{ outcome: string }>("SELECT outcome FROM spark.ws_start_sprint($1, $2)", [request.params.sprintId, expected])).rows[0]);
       return sendSprint(request, reply, result);
     },
@@ -560,7 +544,7 @@ function registerSprintRoutes(app: FastifyInstance, guard: MemberGuard): void {
       },
     },
     async (request, reply) => {
-      const result = await sprintCommand(request, reply, async (client, expected) =>
+      const result = await sprintCommand(request, reply, completeSprintAnswer, async (client, expected) =>
         (await client.query<{ outcome: string; moved_issues: number | null }>(
           "SELECT outcome, moved_issues FROM spark.ws_complete_sprint($1, $2, $3)",
           [request.params.sprintId, expected, request.body.carryToSprintId],
@@ -589,6 +573,7 @@ function registerPlanRoutes(app: FastifyInstance, guard: MemberGuard): void {
   const planCommand = async (
     request: FastifyRequest<{ Params: { projectId: string } }>,
     reply: FastifyReply,
+    readAnswer: Answers<"ok" | "version_mismatch">,
     command: (client: PoolClient, expected: number) => Promise<{ outcome: string } | undefined>,
   ) => {
     const member = await guard.authenticate(request, reply);
@@ -596,13 +581,11 @@ function registerPlanRoutes(app: FastifyInstance, guard: MemberGuard): void {
     const expected = requireVersion(request, reply);
     if (expected === undefined) return reply;
     const result = await guard.run(request, reply, member, async (client): Promise<Written<Plan>> => {
-      const outcome = (await command(client, expected))?.outcome;
-      const mapped = outcome ? projectOutcomes[outcome] : undefined;
-      if (mapped) return { mapped };
-      expectOutcome(outcome, "ok", "version_mismatch");
+      const answer = readAnswer((await command(client, expected))?.outcome);
+      if (answer.refused) return { mapped: answer.refused };
       const plan = await readPlan(client, request.params.projectId);
       if (!plan) return { mapped: projectNotFound };
-      return { value: plan, stale: outcome === "version_mismatch" };
+      return { value: plan, stale: answer.outcome === "version_mismatch" };
     });
     return sendWritten(request, reply, result, (plan) => plan.version);
   };
@@ -611,7 +594,7 @@ function registerPlanRoutes(app: FastifyInstance, guard: MemberGuard): void {
     "/api/v1/projects/:projectId/phases",
     { config: MUTATION_RATE_LIMIT, schema: { params: projectParams, body: phasesBody, response: { 200: planResponse } } },
     (request, reply) =>
-      planCommand(request, reply, async (client, expected) =>
+      planCommand(request, reply, savePhasesAnswer, async (client, expected) =>
         (await client.query<{ outcome: string }>("SELECT outcome FROM spark.ws_save_phases($1, $2, $3)", [request.params.projectId, expected, JSON.stringify(request.body.phases)])).rows[0]),
   );
 
@@ -619,7 +602,7 @@ function registerPlanRoutes(app: FastifyInstance, guard: MemberGuard): void {
     "/api/v1/projects/:projectId/baseline",
     { config: MUTATION_RATE_LIMIT, schema: { params: projectParams, body: baselineBody, response: { 200: planResponse } } },
     (request, reply) =>
-      planCommand(request, reply, async (client, expected) =>
+      planCommand(request, reply, rebaselineAnswer, async (client, expected) =>
         (await client.query<{ outcome: string }>("SELECT outcome FROM spark.ws_rebaseline_project($1, $2, $3)", [request.params.projectId, expected, request.body.reason])).rows[0]),
   );
 
@@ -636,9 +619,8 @@ function registerPlanRoutes(app: FastifyInstance, guard: MemberGuard): void {
           [request.params.projectId, body.name, body.dueDate, body.phaseId ?? null],
         );
         const row = created.rows[0];
-        const mapped = row ? projectOutcomes[row.outcome] : undefined;
-        if (mapped) return { mapped };
-        expectOutcome(row?.outcome, "ok");
+        const answer = createMilestoneAnswer(row?.outcome);
+        if (answer.refused) return { mapped: answer.refused };
         const milestone = row?.milestone_id ? await readMilestone(client, row.milestone_id) : null;
         if (!milestone) throw new Error("Created milestone is not readable");
         return { milestone };
@@ -677,13 +659,11 @@ function registerPlanRoutes(app: FastifyInstance, guard: MemberGuard): void {
           "SELECT outcome FROM spark.ws_update_milestone($1, $2, $3)",
           [milestoneId, expected, JSON.stringify(request.body)],
         );
-        const outcome = updated.rows[0]?.outcome;
-        const mapped = outcome ? milestoneOutcomes[outcome] : undefined;
-        if (mapped) return { mapped };
-        expectOutcome(outcome, "ok", "version_mismatch");
+        const answer = updateMilestoneAnswer(updated.rows[0]?.outcome);
+        if (answer.refused) return { mapped: answer.refused };
         const milestone = await readMilestone(client, milestoneId);
         if (!milestone) return { mapped: milestoneNotFound };
-        return { value: milestone, stale: outcome === "version_mismatch" };
+        return { value: milestone, stale: answer.outcome === "version_mismatch" };
       });
       return sendWritten(request, reply, result, (milestone) => milestone.version);
     },
@@ -708,14 +688,12 @@ function registerColumnRoutes(app: FastifyInstance, guard: MemberGuard): void {
           "SELECT outcome FROM spark.ws_update_status($1, $2, $3, $4, $5)",
           [statusId, expected, name ?? null, wipLimit ?? null, wipLimit === null],
         );
-        const outcome = updated.rows[0]?.outcome;
-        const mapped = outcome ? statusOutcomes[outcome] : undefined;
-        if (mapped) return { mapped };
-        if (outcome === "wip_below_occupancy") return { occupancy: await columnOccupancy(client, projectId, statusId) };
-        expectOutcome(outcome, "ok", "version_mismatch");
+        const answer = updateStatusAnswer(updated.rows[0]?.outcome);
+        if (answer.refused) return { mapped: answer.refused };
+        if (answer.outcome === "wip_below_occupancy") return { occupancy: await columnOccupancy(client, projectId, statusId) };
         const project = await readProjectDetail(client, { id: projectId });
         if (!project) return { mapped: projectNotFound };
-        return { value: project, stale: outcome === "version_mismatch" };
+        return { value: project, stale: answer.outcome === "version_mismatch" };
       });
       if (result && "occupancy" in result) {
         return problem(request, reply, 409, "Conflict", "wip_below_occupancy", `${result.occupancy} cards are in this column; the limit can't be below that.`);
@@ -766,12 +744,11 @@ function registerColumnRoutes(app: FastifyInstance, guard: MemberGuard): void {
           ],
         );
         const row = switched.rows[0];
-        const mapped = row ? switchOutcomes[row.outcome] : undefined;
-        if (mapped) return { mapped };
-        expectOutcome(row?.outcome, "ok", "version_mismatch");
+        const answer = switchAnswer(row?.outcome);
+        if (answer.refused) return { mapped: answer.refused };
         const project = await readProjectDetail(client, { id: projectId });
         if (!project) return { mapped: projectNotFound };
-        return { value: { project, moved: row?.moved_issues ?? 0 }, stale: row?.outcome === "version_mismatch" };
+        return { value: { project, moved: row?.moved_issues ?? 0 }, stale: answer.outcome === "version_mismatch" };
       });
       if (result && "value" in result && result.stale) return preconditionFailed(request, reply, result.value.project);
       return sendWritten(request, reply, result, (v) => v.project.version, (v) => ({ project: v.project, movedIssues: v.moved }));

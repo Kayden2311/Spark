@@ -1,20 +1,20 @@
 import type { FastifyInstance } from "fastify";
 import type { Pool } from "pg";
 
-import { formatEtag, parseIfMatch } from "../../modules/work/domain/etag.js";
+import { formatEtag } from "../../modules/work/domain/etag.js";
 import { requestHash } from "../../modules/work/domain/idempotency.js";
+import { answers } from "../outcomes.js";
 import { decodeCursor, toPage } from "../pagination.js";
-import { problem } from "../responses.js";
+import { communityNotFound, problem } from "../responses.js";
+import { noQuery } from "../schemas.js";
 import { MUTATION_RATE_LIMIT } from "../session-guard.js";
-import { preconditionFailed, preconditionRequired, type MemberGuard } from "../workspace/guard.js";
-import { communityNotFound, communityParams, mapOutcome, noQuery, type Mapped } from "./access.js";
+import { preconditionFailed, requireVersion, type MemberGuard } from "../workspace/guard.js";
+import { communityParams } from "./access.js";
 import {
-  NO_NUL,
   PAGE_LIMIT,
   POST_CREATE_RATE_LIMIT,
   communityFrozen,
   contentHidden,
-  invalidIfMatch,
   keyReused,
   notAMember,
   notAuthor,
@@ -39,8 +39,8 @@ const FEED_SQL = `SELECT id, community_id, author_id, author_name, author_avatar
   moderation_status, version, viewer_is_author, viewer_reported, created_at::text AS cursor_ts
   FROM spark.community_feed($1::uuid, $2::timestamptz, $3::uuid, $4::integer)`;
 
-const TITLE = { type: "string", minLength: 1, maxLength: 150, pattern: NO_NUL } as const;
-const BODY = { type: "string", minLength: 1, maxLength: 10000, pattern: NO_NUL } as const;
+const TITLE = { type: "string", minLength: 1, maxLength: 150 } as const;
+const BODY = { type: "string", minLength: 1, maxLength: 10000 } as const;
 
 // Lengths are upper bounds; trimming and blank checks are the database's (22023 -> invalid_input).
 const createBody = {
@@ -59,22 +59,22 @@ const patchBody = {
   additionalProperties: false,
 } as const;
 
-const createOutcomes: Record<string, Mapped> = {
+const createAnswer = answers("ws_create_post", ["created", "replayed"], {
   not_found: communityNotFound,
   not_a_member: notAMember,
   community_frozen: communityFrozen,
   idempotency_conflict: keyReused,
-};
+});
 
-const updateOutcomes: Record<string, Mapped> = {
+const updateAnswer = answers("ws_update_post", ["ok", "version_mismatch"], {
   not_found: postNotFound,
   not_author: notAuthor,
   not_a_member: notAMember,
   community_frozen: communityFrozen,
   content_hidden: contentHidden,
-};
+});
 
-const deleteOutcomes: Record<string, Mapped> = { not_found: postNotFound, not_author: notAuthor };
+const deleteAnswer = answers("ws_delete_post", ["ok"], { not_found: postNotFound, not_author: notAuthor });
 
 export function registerPostRoutes(app: FastifyInstance, pool: Pool, guard: MemberGuard): void {
   app.get<{ Params: { communityId: string }; Querystring: { cursor?: string; limit?: number } }>(
@@ -132,13 +132,13 @@ export function registerPostRoutes(app: FastifyInstance, pool: Pool, guard: Memb
           [request.params.communityId, body.title, body.body, key, hash],
         );
         const row = created.rows[0];
-        const mapped = mapOutcome(createOutcomes, row?.outcome, "created", "replayed");
-        if (mapped) return { mapped };
+        const answer = createAnswer(row?.outcome);
+        if (answer.refused) return { mapped: answer.refused };
         if (!row?.post_id) throw new Error("Created post has no id");
         const found = await readPostRow(client, row.post_id);
         // A replayed key can point at a post that was deleted or hidden since; a fresh create must be readable.
-        if (!found && row.outcome === "created") throw new Error("Created post is not readable");
-        return { found, replayed: row.outcome === "replayed" };
+        if (!found && answer.outcome === "created") throw new Error("Created post is not readable");
+        return { found, replayed: answer.outcome === "replayed" };
       });
       if (reply.sent || !result) return reply;
       if (result.mapped) return problem(request, reply, ...result.mapped);
@@ -158,20 +158,18 @@ export function registerPostRoutes(app: FastifyInstance, pool: Pool, guard: Memb
     async (request, reply) => {
       const member = await guard.authenticate(request, reply);
       if (!member) return reply;
-      const expected = parseIfMatch(request.headers["if-match"]);
-      if (expected === null) return preconditionRequired(request, reply);
-      if (expected === "invalid") return invalidIfMatch(request, reply);
+      const expected = requireVersion(request, reply);
+      if (expected === undefined) return reply;
       const { postId } = request.params;
       const result = await runWrite(guard, request, reply, member, async (client) => {
         const updated = await client.query<{ outcome: string }>(
           "SELECT outcome FROM spark.ws_update_post($1::uuid, $2::integer, $3, $4)",
           [postId, expected, request.body.title ?? null, request.body.body ?? null],
         );
-        const outcome = updated.rows[0]?.outcome;
-        const mapped = mapOutcome(updateOutcomes, outcome, "ok", "version_mismatch");
-        if (mapped) return { mapped };
+        const answer = updateAnswer(updated.rows[0]?.outcome);
+        if (answer.refused) return { mapped: answer.refused };
         const found = await readPostRow(client, postId);
-        return found ? { found, stale: outcome === "version_mismatch" } : { mapped: postNotFound };
+        return found ? { found, stale: answer.outcome === "version_mismatch" } : { mapped: postNotFound };
       });
       if (reply.sent || !result) return reply;
       if (result.mapped) return problem(request, reply, ...result.mapped);
@@ -190,8 +188,8 @@ export function registerPostRoutes(app: FastifyInstance, pool: Pool, guard: Memb
       const outcome = await runWrite(guard, request, reply, member, async (client) =>
         (await client.query<{ outcome: string }>("SELECT spark.ws_delete_post($1::uuid) AS outcome", [request.params.postId])).rows[0]?.outcome);
       if (reply.sent) return reply;
-      const mapped = mapOutcome(deleteOutcomes, outcome, "ok");
-      if (mapped) return problem(request, reply, ...mapped);
+      const { refused } = deleteAnswer(outcome);
+      if (refused) return problem(request, reply, ...refused);
       return reply.code(204).send();
     },
   );

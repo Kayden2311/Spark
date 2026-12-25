@@ -2,6 +2,7 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import type { Pool, PoolClient } from "pg";
 
 import { loadSessionPrincipal, readSessionTokenHash, withSessionContext } from "../../infrastructure/database/session.js";
+import { parseIfMatch } from "../../modules/work/domain/etag.js";
 import { problem } from "../responses.js";
 import { databaseDenial, invalidInputDetail, isInvalidParameter } from "../session-guard.js";
 
@@ -10,8 +11,9 @@ export interface Member {
   tokenHash: Buffer;
 }
 
-// Messages the spark.ws_* functions raise with 22023; anything else gets a generic message.
-const KNOWN_INPUT_ERRORS: ReadonlySet<string> = new Set([
+// Messages the database functions behind the member routes raise with 22023; anything else gets a generic message.
+// tests/database-contract.test.ts compares the list with the migrations.
+export const MEMBER_INPUT_ERRORS: ReadonlySet<string> = new Set([
   "Invalid workspace name",
   "Invalid workspace slug",
   "Invalid invitation email",
@@ -58,6 +60,8 @@ const KNOWN_INPUT_ERRORS: ReadonlySet<string> = new Set([
   "Invalid event attendees",
   "Invalid event patch",
   "Invalid event response",
+  "Invalid insight range",
+  "Invalid limit",
   "Invalid notification cursor",
   "Invalid notification limit",
   "Invalid notification before",
@@ -140,7 +144,7 @@ export function createMemberGuard(pool: Pool): MemberGuard {
           return undefined;
         }
         if (isInvalidParameter(error)) {
-          void problem(request, reply, 400, "Bad Request", "invalid_input", invalidInputDetail(error, KNOWN_INPUT_ERRORS));
+          void problem(request, reply, 400, "Bad Request", "invalid_input", invalidInputDetail(error, MEMBER_INPUT_ERRORS));
           return undefined;
         }
         if (isWipLimitViolation(error)) {
@@ -167,6 +171,16 @@ export function preconditionFailed(request: FastifyRequest, reply: FastifyReply,
   });
 }
 
-export function preconditionRequired(request: FastifyRequest, reply: FastifyReply) {
-  return problem(request, reply, 428, "Precondition Required", "precondition_required", "This request requires an If-Match header.");
+/** The If-Match version, or undefined after replying 428/400. */
+export function requireVersion(request: FastifyRequest, reply: FastifyReply): number | undefined {
+  const expected = parseIfMatch(request.headers["if-match"]);
+  if (expected === null) {
+    void problem(request, reply, 428, "Precondition Required", "precondition_required", "This request requires an If-Match header.");
+    return undefined;
+  }
+  if (expected === "invalid") {
+    void problem(request, reply, 400, "Bad Request", "invalid_if_match", "If-Match must be a single strong entity tag such as \"v1\".");
+    return undefined;
+  }
+  return expected;
 }

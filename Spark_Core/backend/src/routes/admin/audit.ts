@@ -5,6 +5,7 @@ import type { FastifyInstance } from "fastify";
 import { platformAuditActions, platformAuditEvents, platformAuditTargets, users } from "../../infrastructure/database/schema.js";
 import { pageSize, toPage } from "../pagination.js";
 import { problem } from "../responses.js";
+import { uuid } from "../schemas.js";
 import { ADMINS, pageQueryProperties, readCursor, type StaffGuard } from "./guard.js";
 
 type AuditAction = (typeof platformAuditActions)[number];
@@ -46,7 +47,7 @@ export function registerAuditRoutes(app: FastifyInstance, guard: StaffGuard): vo
           properties: {
             action: { type: "string", enum: platformAuditActions },
             targetType: { type: "string", enum: platformAuditTargets },
-            targetId: { type: "string", format: "uuid" },
+            targetId: uuid,
             from: { type: "string", format: "date-time" },
             to: { type: "string", format: "date-time" },
             ...pageQueryProperties,

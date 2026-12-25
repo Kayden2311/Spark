@@ -1,10 +1,12 @@
 import type { FastifyInstance } from "fastify";
 import type { PoolClient } from "pg";
 
-import { formatEtag, parseIfMatch } from "../../modules/work/domain/etag.js";
-import { problem } from "../responses.js";
-import { MUTATION_RATE_LIMIT, expectOutcome } from "../session-guard.js";
-import { preconditionFailed, preconditionRequired, type MemberGuard } from "./guard.js";
+import { formatEtag } from "../../modules/work/domain/etag.js";
+import { answers } from "../outcomes.js";
+import { problem, workspaceNotFound } from "../responses.js";
+import { idsIn } from "../schemas.js";
+import { MUTATION_RATE_LIMIT } from "../session-guard.js";
+import { preconditionFailed, requireVersion, type MemberGuard } from "./guard.js";
 
 export const SLUG_PATTERN = "^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$";
 
@@ -41,18 +43,15 @@ interface WorkspaceRow {
   member_count: string;
 }
 
-// Outcome -> [status, title, code, detail] for problem(); an outcome missing from the table must be "ok" or the route throws.
-type OutcomeTable = Record<string, [number, string, string, string]>;
-
-const createOutcomes: OutcomeTable = {
+const createAnswer = answers("ws_create_workspace", ["ok"], {
   slug_taken: [409, "Conflict", "slug_taken", "That workspace address is already in use."],
   too_many_workspaces: [409, "Conflict", "too_many_workspaces", "You already own the maximum number of workspaces."],
-};
+});
 
-const updateOutcomes: OutcomeTable = {
-  not_found: [404, "Not Found", "workspace_not_found", "Workspace does not exist."],
+const updateAnswer = answers("ws_update_workspace", ["ok", "version_mismatch"], {
+  not_found: workspaceNotFound,
   forbidden: [403, "Forbidden", "insufficient_role", "Only an owner or admin can rename the workspace."],
-};
+});
 
 const SELECT_WORKSPACE = `SELECT w.id, w.slug, w.name, w.version, w.created_at, m.role,
   (SELECT count(*) FROM spark.workspace_memberships c WHERE c.tenant_id = w.id AND c.status = 'active') AS member_count
@@ -81,12 +80,7 @@ export async function readWorkspace(client: PoolClient, userId: string, by: { id
   return row ? toWorkspace(row) : null;
 }
 
-const workspaceIdParams = {
-  type: "object",
-  required: ["workspaceId"],
-  properties: { workspaceId: { type: "string", format: "uuid" } },
-  additionalProperties: false,
-} as const;
+const workspaceIdParams = idsIn("workspaceId");
 
 export function registerWorkspaceCrudRoutes(app: FastifyInstance, guard: MemberGuard): void {
   app.post<{ Body: { name: string; slug: string } }>(
@@ -112,9 +106,8 @@ export function registerWorkspaceCrudRoutes(app: FastifyInstance, guard: MemberG
           [request.body.name, request.body.slug],
         );
         const row = created.rows[0];
-        const mapped = row ? createOutcomes[row.outcome] : undefined;
-        if (mapped) return { mapped };
-        expectOutcome(row?.outcome, "ok");
+        const answer = createAnswer(row?.outcome);
+        if (answer.refused) return { mapped: answer.refused };
         const workspace = row?.workspace_id ? await readWorkspace(client, member.userId, { id: row.workspace_id }) : null;
         if (!workspace) throw new Error("Created workspace is not readable");
         return { workspace };
@@ -151,7 +144,7 @@ export function registerWorkspaceCrudRoutes(app: FastifyInstance, guard: MemberG
       if (!member) return reply;
       const workspace = await guard.run(request, reply, member, (client) => readWorkspace(client, member.userId, { id: request.params.workspaceId }));
       if (reply.sent) return reply;
-      if (!workspace) return problem(request, reply, 404, "Not Found", "workspace_not_found", "Workspace does not exist.");
+      if (!workspace) return problem(request, reply, ...workspaceNotFound);
       return reply.header("ETag", formatEtag(workspace.version)).send(workspace);
     },
   );
@@ -169,7 +162,7 @@ export function registerWorkspaceCrudRoutes(app: FastifyInstance, guard: MemberG
       if (!member) return reply;
       const workspace = await guard.run(request, reply, member, (client) => readWorkspace(client, member.userId, { slug: request.params.slug }));
       if (reply.sent) return reply;
-      if (!workspace) return problem(request, reply, 404, "Not Found", "workspace_not_found", "Workspace does not exist.");
+      if (!workspace) return problem(request, reply, ...workspaceNotFound);
       return reply.header("ETag", formatEtag(workspace.version)).send(workspace);
     },
   );
@@ -187,9 +180,8 @@ export function registerWorkspaceCrudRoutes(app: FastifyInstance, guard: MemberG
     async (request, reply) => {
       const member = await guard.authenticate(request, reply);
       if (!member) return reply;
-      const expected = parseIfMatch(request.headers["if-match"]);
-      if (expected === null) return preconditionRequired(request, reply);
-      if (expected === "invalid") return problem(request, reply, 400, "Bad Request", "invalid_if_match", "If-Match must be a single strong entity tag such as \"v1\".");
+      const expected = requireVersion(request, reply);
+      if (expected === undefined) return reply;
       const { workspaceId } = request.params;
 
       const result = await guard.run(request, reply, member, async (client) => {
@@ -197,13 +189,11 @@ export function registerWorkspaceCrudRoutes(app: FastifyInstance, guard: MemberG
           "SELECT outcome FROM spark.ws_update_workspace($1, $2, $3)",
           [workspaceId, expected, request.body.name],
         );
-        const outcome = updated.rows[0]?.outcome;
-        const mapped = outcome ? updateOutcomes[outcome] : undefined;
-        if (mapped) return { mapped };
-        expectOutcome(outcome, "ok", "version_mismatch");
+        const answer = updateAnswer(updated.rows[0]?.outcome);
+        if (answer.refused) return { mapped: answer.refused };
         const workspace = await readWorkspace(client, member.userId, { id: workspaceId });
         if (!workspace) throw new Error("Updated workspace is not readable");
-        return { workspace, stale: outcome === "version_mismatch" };
+        return { workspace, stale: answer.outcome === "version_mismatch" };
       });
       if (reply.sent || !result) return reply;
       if (result.mapped) return problem(request, reply, ...result.mapped);

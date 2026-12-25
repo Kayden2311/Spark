@@ -2,25 +2,16 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 
 import { decodeCursor, type Cursor } from "./pagination.js";
 import { problem } from "./responses.js";
+import { idsIn } from "./schemas.js";
 
 export const MUTATION_RATE_LIMIT = { rateLimit: { max: 30, timeWindow: 60 * 1000 } } as const;
 
-export const idParams = {
-  type: "object",
-  required: ["id"],
-  properties: { id: { type: "string", format: "uuid" } },
-  additionalProperties: false,
-} as const;
+export const idParams = idsIn("id");
 
 export const pageQueryProperties = {
   cursor: { type: "string", maxLength: 200 },
   limit: { type: "integer", minimum: 1, maximum: 100 },
 } as const;
-
-// Database outcomes are a closed set; anything unexpected must not be reported as success.
-export function expectOutcome(outcome: string | undefined, ...allowed: string[]): void {
-  if (!outcome || !allowed.includes(outcome)) throw new Error(`Unexpected governance outcome: ${outcome ?? "none"}`);
-}
 
 /**
  * Errors our own functions raise for a missing session or platform role; other 42501 errors

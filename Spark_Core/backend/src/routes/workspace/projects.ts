@@ -1,12 +1,14 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { PoolClient } from "pg";
 
-import { formatEtag, parseIfMatch } from "../../modules/work/domain/etag.js";
+import { formatEtag } from "../../modules/work/domain/etag.js";
 import { getMethodology, type Methodology, type StatusCategory } from "../../modules/work/domain/methodology.js";
 import { spreadPhases } from "../../modules/work/domain/phases.js";
-import { problem } from "../responses.js";
-import { MUTATION_RATE_LIMIT, expectOutcome } from "../session-guard.js";
-import { preconditionFailed, preconditionRequired, type MemberGuard } from "./guard.js";
+import { answers } from "../outcomes.js";
+import { problem, projectNotFound, workspaceNotFound, type Mapped } from "../responses.js";
+import { idsIn, nullableDate, nullableString, nullableUuid, uuid } from "../schemas.js";
+import { MUTATION_RATE_LIMIT } from "../session-guard.js";
+import { preconditionFailed, requireVersion, type MemberGuard } from "./guard.js";
 import { readWorkspace } from "./workspaces.js";
 
 const KEY_PATTERN = "^[A-Z][A-Z0-9]{1,9}$";
@@ -58,8 +60,6 @@ export interface ProjectDetail extends Project {
   phases: Phase[];
   milestones: Milestone[];
 }
-
-const nullableString = { type: ["string", "null"] } as const;
 
 const projectProperties = {
   id: { type: "string" },
@@ -288,15 +288,8 @@ export async function readProjectDetail(client: PoolClient, by: { id: string } |
 // ---------- Request schemas ----------
 
 const date = { type: "string", format: "date" } as const;
-const nullableDate = { type: ["string", "null"], format: "date" } as const;
-const uuid = { type: "string", format: "uuid" } as const;
 
-const workspaceParams = {
-  type: "object",
-  required: ["workspaceId"],
-  properties: { workspaceId: uuid },
-  additionalProperties: false,
-} as const;
+const workspaceParams = idsIn("workspaceId");
 
 const keyParams = {
   type: "object",
@@ -305,12 +298,7 @@ const keyParams = {
   additionalProperties: false,
 } as const;
 
-const projectParams = {
-  type: "object",
-  required: ["projectId"],
-  properties: { projectId: uuid },
-  additionalProperties: false,
-} as const;
+const projectParams = idsIn("projectId");
 
 // Fastify's validator strips unknown keys instead of failing (removeAdditional); propertyNames makes them a 400.
 const createBody = {
@@ -324,7 +312,7 @@ const createBody = {
     name: { type: "string", minLength: 1, maxLength: 80 },
     description: { type: ["string", "null"], maxLength: 2000 },
     methodology: { type: "string", enum: METHODOLOGY_IDS },
-    leadUserId: { type: ["string", "null"], format: "uuid" },
+    leadUserId: nullableUuid,
     startDate: nullableDate,
     targetDate: nullableDate,
     sprintLengthDays: { type: ["integer", "null"], minimum: 7, maximum: 28 },
@@ -367,7 +355,7 @@ const patchBody = {
   properties: {
     name: { type: "string", minLength: 1, maxLength: 80 },
     description: { type: ["string", "null"], maxLength: 2000 },
-    leadUserId: { type: ["string", "null"], format: "uuid" },
+    leadUserId: nullableUuid,
     startDate: nullableDate,
     targetDate: nullableDate,
     sprintLengthDays: { type: "integer", minimum: 7, maximum: 28 },
@@ -395,26 +383,21 @@ type PatchBody = Partial<{ name: string; description: string | null; leadUserId:
 
 // ---------- Outcomes ----------
 
-type Mapped = [number, string, string, string];
-
-const workspaceNotFound: Mapped = [404, "Not Found", "workspace_not_found", "Workspace does not exist."];
-const projectNotFound: Mapped = [404, "Not Found", "project_not_found", "Project does not exist."];
 const invalidLead: Mapped = [422, "Unprocessable Content", "invalid_lead", "The project lead must be an active member of the workspace."];
 
-// Outcome -> [status, title, code, detail]; an outcome missing from the table must be allowed explicitly or the route throws.
-const createOutcomes: Record<string, Mapped> = {
+const createAnswer = answers("ws_create_project", ["ok"], {
   not_found: workspaceNotFound,
   forbidden: [403, "Forbidden", "insufficient_role", "Only an owner or admin can create projects."],
   key_taken: [409, "Conflict", "key_taken", "That project key is already used in this workspace."],
   too_many_projects: [409, "Conflict", "too_many_projects", "This workspace already has the maximum number of projects."],
   invalid_lead: invalidLead,
-};
+});
 
-const updateOutcomes: Record<string, Mapped> = {
+const updateAnswer = answers("ws_update_project", ["ok", "version_mismatch"], {
   not_found: projectNotFound,
   forbidden: [403, "Forbidden", "insufficient_role", "Only an owner, an admin or the project lead can change project settings."],
   invalid_lead: invalidLead,
-};
+});
 
 function invalidDates(request: FastifyRequest, reply: FastifyReply) {
   return problem(request, reply, 400, "Bad Request", "invalid_input", "Invalid project dates.");
@@ -471,9 +454,8 @@ export function registerProjectRoutes(app: FastifyInstance, guard: MemberGuard):
           ],
         );
         const row = created.rows[0];
-        const mapped = row ? createOutcomes[row.outcome] : undefined;
-        if (mapped) return { mapped };
-        expectOutcome(row?.outcome, "ok");
+        const answer = createAnswer(row?.outcome);
+        if (answer.refused) return { mapped: answer.refused };
         const project = row?.project_id ? await readProjectDetail(client, { id: row.project_id }) : null;
         if (!project) throw new Error("Created project is not readable");
         return { project };
@@ -540,9 +522,8 @@ export function registerProjectRoutes(app: FastifyInstance, guard: MemberGuard):
     async (request, reply) => {
       const member = await guard.authenticate(request, reply);
       if (!member) return reply;
-      const expected = parseIfMatch(request.headers["if-match"]);
-      if (expected === null) return preconditionRequired(request, reply);
-      if (expected === "invalid") return problem(request, reply, 400, "Bad Request", "invalid_if_match", "If-Match must be a single strong entity tag such as \"v1\".");
+      const expected = requireVersion(request, reply);
+      if (expected === undefined) return reply;
       const { projectId } = request.params;
 
       const result = await guard.run(request, reply, member, async (client) => {
@@ -550,13 +531,11 @@ export function registerProjectRoutes(app: FastifyInstance, guard: MemberGuard):
           "SELECT outcome, settings_version FROM spark.ws_update_project($1, $2, $3)",
           [projectId, expected, JSON.stringify(request.body)],
         );
-        const outcome = updated.rows[0]?.outcome;
-        const mapped = outcome ? updateOutcomes[outcome] : undefined;
-        if (mapped) return { mapped };
-        expectOutcome(outcome, "ok", "version_mismatch");
+        const answer = updateAnswer(updated.rows[0]?.outcome);
+        if (answer.refused) return { mapped: answer.refused };
         const project = await readProjectDetail(client, { id: projectId });
         if (!project) throw new Error("Updated project is not readable");
-        return { project, stale: outcome === "version_mismatch" };
+        return { project, stale: answer.outcome === "version_mismatch" };
       });
       if (reply.sent || !result) return reply;
       if (result.mapped) return problem(request, reply, ...result.mapped);

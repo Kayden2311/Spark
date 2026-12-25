@@ -1,8 +1,8 @@
 import type { FastifyInstance } from "fastify";
 
+import { count } from "../schemas.js";
 import { ADMINS, COMMUNITY_STAFF, type StaffGuard } from "./guard.js";
 
-const count = { type: "integer", minimum: 0 } as const;
 const daysQuery = {
   type: "object",
   properties: { days: { type: "integer", minimum: 7, maximum: 365, default: 30 } },

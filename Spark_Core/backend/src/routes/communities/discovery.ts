@@ -4,28 +4,16 @@ import type { Pool, PoolClient } from "pg";
 import { loadSessionPrincipal, readSessionTokenHash, withSessionContext } from "../../infrastructure/database/session.js";
 import { STAGE_CODES, TOPIC_SLUGS, stageLabel, topicName } from "../../modules/communities/domain/catalog.js";
 import { formatEtag } from "../../modules/work/domain/etag.js";
-import { problem } from "../responses.js";
+import { communityNotFound, problem } from "../responses.js";
+import { noQuery, nullableString } from "../schemas.js";
 import { databaseDenial, invalidInputDetail, isInvalidParameter } from "../session-guard.js";
+import { MEMBER_INPUT_ERRORS } from "../workspace/guard.js";
 
 // Discovery is public: a valid session only changes what the database lets the caller see (private/hidden
 // communities, viewerStatus, canManage). A missing, invalid or expired cookie is treated as anonymous.
 
 const DEFAULT_LIMIT = 20;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
-
-const KNOWN_INPUT_ERRORS: ReadonlySet<string> = new Set([
-  "Invalid community search",
-  "Invalid community cursor",
-  "Invalid community limit",
-  "Invalid community topics",
-  "Invalid community stage",
-  "Invalid community location",
-]);
-
-const nullableString = { type: ["string", "null"] } as const;
-
-// Postgres text cannot hold NUL; refusing it in the schema keeps it from becoming a 500.
-export const NO_NUL = "^[^\u0000]*$";
 
 const cardProperties = {
   id: { type: "string" },
@@ -80,7 +68,7 @@ const listQuery = {
   type: "object",
   propertyNames: { enum: ["q", "topic", "country", "stage", "cursor", "limit"] },
   properties: {
-    q: { type: "string", maxLength: 100, pattern: NO_NUL },
+    q: { type: "string", maxLength: 100 },
     topic: { type: "string", enum: TOPIC_SLUGS },
     country: { type: "string", pattern: "^[A-Z]{2}$" },
     stage: { type: "string", enum: STAGE_CODES },
@@ -91,12 +79,10 @@ const listQuery = {
   additionalProperties: false,
 } as const;
 
-const noQuery = { type: "object", properties: {}, additionalProperties: false, maxProperties: 0 } as const;
-
 const slugParams = {
   type: "object",
   required: ["slug"],
-  properties: { slug: { type: "string", minLength: 1, maxLength: 60, pattern: NO_NUL } },
+  properties: { slug: { type: "string", minLength: 1, maxLength: 60 } },
   additionalProperties: false,
 } as const;
 
@@ -273,7 +259,7 @@ export async function readAs<T>(
       return undefined;
     }
     if (isInvalidParameter(error)) {
-      void problem(request, reply, 400, "Bad Request", "invalid_input", invalidInputDetail(error, KNOWN_INPUT_ERRORS));
+      void problem(request, reply, 400, "Bad Request", "invalid_input", invalidInputDetail(error, MEMBER_INPUT_ERRORS));
       return undefined;
     }
     throw error;
@@ -340,7 +326,7 @@ export function registerDiscoveryRoutes(app: FastifyInstance, pool: Pool): void 
         )).rows);
       if (!rows) return reply;
       const row = rows[0];
-      if (!row) return problem(request, reply, 404, "Not Found", "community_not_found", "Community not found.");
+      if (!row) return problem(request, reply, ...communityNotFound);
       const detail = toDetail(row);
       return reply.header("ETag", formatEtag(detail.version)).send(detail);
     },

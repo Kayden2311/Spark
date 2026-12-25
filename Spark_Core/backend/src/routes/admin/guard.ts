@@ -3,9 +3,9 @@ import type { Pool, PoolClient } from "pg";
 
 import { loadSessionPrincipal, readSessionTokenHash, withSessionContext } from "../../infrastructure/database/session.js";
 import { problem } from "../responses.js";
-import { MUTATION_RATE_LIMIT, databaseDenial, expectOutcome, idParams, invalidInputDetail, isInvalidParameter, pageQueryProperties, readCursor } from "../session-guard.js";
+import { MUTATION_RATE_LIMIT, databaseDenial, idParams, invalidInputDetail, isInvalidParameter, pageQueryProperties, readCursor } from "../session-guard.js";
 
-export { MUTATION_RATE_LIMIT, expectOutcome, idParams, pageQueryProperties, readCursor };
+export { MUTATION_RATE_LIMIT, idParams, pageQueryProperties, readCursor };
 
 export const PLATFORM_ROLES = ["super_admin", "platform_admin", "community_moderator", "content_moderator", "campaign_moderator"] as const;
 export type PlatformRole = (typeof PLATFORM_ROLES)[number];
@@ -29,8 +29,8 @@ export interface StaffMember {
 }
 
 // Messages our own governance functions raise with 22023. Anything else gets a generic message so
-// built-in database errors never reach the client.
-const KNOWN_INPUT_ERRORS = new Set([
+// built-in database errors never reach the client. tests/database-contract.test.ts compares the list with the migrations.
+export const STAFF_INPUT_ERRORS: ReadonlySet<string> = new Set([
   "A reason of 3 to 500 characters is required",
   "Invalid report status",
   "Invalid cursor",
@@ -99,7 +99,7 @@ export function createStaffGuard(pool: Pool): StaffGuard {
         // 22023 is raised by the governance functions for input the schema cannot express,
         // such as a reason that is too short once surrounding whitespace is trimmed.
         if (isInvalidParameter(error)) {
-          void problem(request, reply, 400, "Bad Request", "invalid_input", invalidInputDetail(error, KNOWN_INPUT_ERRORS));
+          void problem(request, reply, 400, "Bad Request", "invalid_input", invalidInputDetail(error, STAFF_INPUT_ERRORS));
           return undefined;
         }
         throw error;

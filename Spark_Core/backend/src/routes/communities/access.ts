@@ -1,26 +1,13 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { PoolClient } from "pg";
 
-import { problem } from "../responses.js";
+import { communityNotFound, problem, workspaceNotFound, type Mapped } from "../responses.js";
+import { idsIn } from "../schemas.js";
 import type { Member, MemberGuard } from "../workspace/guard.js";
 
-/** [status, title, code, detail] for problem(). */
-export type Mapped = [number, string, string, string];
-
-export const communityNotFound: Mapped = [404, "Not Found", "community_not_found", "Community not found."];
-export const workspaceNotFound: Mapped = [404, "Not Found", "workspace_not_found", "Workspace does not exist."];
 export const accessDenied: Mapped = [403, "Forbidden", "insufficient_role", "Your role in this community does not allow this."];
 
-const uuid = { type: "string", format: "uuid" } as const;
-
-export const communityParams = {
-  type: "object",
-  required: ["communityId"],
-  properties: { communityId: uuid },
-  additionalProperties: false,
-} as const;
-
-export const noQuery = { type: "object", properties: {}, additionalProperties: false, maxProperties: 0 } as const;
+export const communityParams = idsIn("communityId");
 
 // The community read functions (0031) raise these exact errors; any other P0002/42501 stays a 500.
 function readDenial(error: unknown): Mapped | null {
@@ -50,12 +37,4 @@ export async function runCommunity<T>(
     void problem(request, reply, ...mapped);
     return undefined;
   }
-}
-
-/** Looks up a mapped outcome; an outcome outside the table and the allowed list throws (500). */
-export function mapOutcome(table: Record<string, Mapped>, outcome: string | undefined, ...allowed: string[]): Mapped | null {
-  const mapped = outcome ? table[outcome] : undefined;
-  if (mapped) return mapped;
-  if (!outcome || !allowed.includes(outcome)) throw new Error(`Unexpected community outcome: ${outcome ?? "none"}`);
-  return null;
 }

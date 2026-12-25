@@ -2,8 +2,10 @@ import type { FastifyInstance } from "fastify";
 import type { Pool, PoolClient } from "pg";
 
 import { hashSessionToken } from "../../infrastructure/database/session.js";
-import { problem } from "../responses.js";
-import { MUTATION_RATE_LIMIT, expectOutcome } from "../session-guard.js";
+import { answers } from "../outcomes.js";
+import { problem, workspaceNotFound, type Mapped } from "../responses.js";
+import { idsIn } from "../schemas.js";
+import { MUTATION_RATE_LIMIT } from "../session-guard.js";
 import type { MemberGuard } from "./guard.js";
 import { readWorkspace } from "./workspaces.js";
 
@@ -31,19 +33,9 @@ const invitationSchema = {
 
 const wrapped = { type: "object", properties: { invitation: invitationSchema } } as const;
 
-const workspaceParams = {
-  type: "object",
-  required: ["workspaceId"],
-  properties: { workspaceId: { type: "string", format: "uuid" } },
-  additionalProperties: false,
-} as const;
+const workspaceParams = idsIn("workspaceId");
 
-const invitationParams = {
-  type: "object",
-  required: ["workspaceId", "invitationId"],
-  properties: { workspaceId: { type: "string", format: "uuid" }, invitationId: { type: "string", format: "uuid" } },
-  additionalProperties: false,
-} as const;
+const invitationParams = idsIn("workspaceId", "invitationId");
 
 const tokenBody = {
   type: "object",
@@ -91,34 +83,33 @@ async function readInvitation(client: PoolClient, workspaceId: string, invitatio
   return result.rows[0] ?? null;
 }
 
-type Mapped = [number, string, string, string];
-
-const workspaceNotFound: Mapped = [404, "Not Found", "workspace_not_found", "Workspace does not exist."];
 const invitationNotFound: Mapped = [404, "Not Found", "invitation_not_found", "Invitation does not exist in this workspace."];
 const insufficientRole: Mapped = [403, "Forbidden", "insufficient_role", "Only an owner or admin can manage invitations."];
 const invalidInvitation: Mapped = [404, "Not Found", "invalid_invitation", "This invitation link is not valid."];
 
-const createOutcomes: Record<string, Mapped> = {
+const createAnswer = answers("ws_create_invitation", ["ok"], {
   not_found: workspaceNotFound,
   forbidden: [403, "Forbidden", "insufficient_role", "Your role does not allow inviting with that role."],
   already_member: [409, "Conflict", "already_member", "That person is already a member of this workspace."],
   invitation_pending: [409, "Conflict", "invitation_pending", "A pending invitation already exists for that email."],
   too_many_invitations: [409, "Conflict", "too_many_invitations", "This workspace has too many pending invitations."],
-};
+});
 
-const settleOutcomes: Record<string, Mapped> = {
+const settleRefusals = {
   not_found: invitationNotFound,
   forbidden: [403, "Forbidden", "insufficient_role", "Your role does not allow changing this invitation."],
   not_pending: [409, "Conflict", "not_pending", "The invitation is no longer pending."],
-};
+} as const;
+const resendAnswer = answers("ws_resend_invitation", ["ok"], settleRefusals);
+const revokeAnswer = answers("ws_revoke_invitation", ["ok"], settleRefusals);
 
-const acceptOutcomes: Record<string, Mapped> = {
+const acceptAnswer = answers("ws_accept_invitation", ["ok", "already_member", "recipient_mismatch"], {
   invalid_invitation: invalidInvitation,
   invitation_expired: [409, "Conflict", "invitation_expired", "This invitation has expired."],
   invitation_revoked: [409, "Conflict", "invitation_revoked", "This invitation was revoked."],
   invitation_used: [409, "Conflict", "invitation_used", "This invitation was already used."],
   membership_suspended: [403, "Forbidden", "membership_suspended", "Your membership in this workspace is suspended."],
-};
+});
 
 interface PreviewRow {
   status: string;
@@ -172,9 +163,8 @@ export function registerInvitationRoutes(app: FastifyInstance, guard: MemberGuar
           [workspaceId, request.body.email, request.body.role, new Date(Date.now() + INVITATION_TTL_MS)],
         );
         const row = created.rows[0];
-        const mapped = row ? createOutcomes[row.outcome] : undefined;
-        if (mapped) return { mapped };
-        expectOutcome(row?.outcome, "ok");
+        const answer = createAnswer(row?.outcome);
+        if (answer.refused) return { mapped: answer.refused };
         const invitation = row?.invitation_id ? await readInvitation(client, workspaceId, row.invitation_id) : null;
         if (!invitation) throw new Error("Created invitation is not readable");
         return { invitation };
@@ -199,10 +189,8 @@ export function registerInvitationRoutes(app: FastifyInstance, guard: MemberGuar
         const gate = await gateManagedInvitation(client, member.userId, workspaceId, invitationId);
         if (gate) return { mapped: gate };
         const resent = await client.query<{ outcome: string }>("SELECT spark.ws_resend_invitation($1) AS outcome", [invitationId]);
-        const outcome = resent.rows[0]?.outcome;
-        const mapped = outcome ? settleOutcomes[outcome] : undefined;
-        if (mapped) return { mapped };
-        expectOutcome(outcome, "ok");
+        const answer = resendAnswer(resent.rows[0]?.outcome);
+        if (answer.refused) return { mapped: answer.refused };
         const invitation = await readInvitation(client, workspaceId, invitationId);
         if (!invitation) throw new Error("Resent invitation is not readable");
         return { invitation };
@@ -256,11 +244,7 @@ export function registerInvitationRoutes(app: FastifyInstance, guard: MemberGuar
         const gate = await gateManagedInvitation(client, member.userId, workspaceId, invitationId);
         if (gate) return gate;
         const revoked = await client.query<{ outcome: string }>("SELECT spark.ws_revoke_invitation($1) AS outcome", [invitationId]);
-        const outcome = revoked.rows[0]?.outcome;
-        const known = outcome ? settleOutcomes[outcome] : undefined;
-        if (known) return known;
-        expectOutcome(outcome, "ok");
-        return null;
+        return revokeAnswer(revoked.rows[0]?.outcome).refused ?? null;
       });
       if (reply.sent || mapped === undefined) return reply;
       if (mapped) return problem(request, reply, ...mapped);
@@ -334,8 +318,9 @@ export function registerInvitationRoutes(app: FastifyInstance, guard: MemberGuar
           [tokenHash],
         );
         const row = accepted.rows[0];
-        const outcome = row?.outcome;
-        if (outcome === "recipient_mismatch") {
+        const answer = acceptAnswer(row?.outcome);
+        if (answer.refused) return { mapped: answer.refused };
+        if (answer.outcome === "recipient_mismatch") {
           // Still pending, so the preview carries the masked address that tells the user which account to use.
           const hint = (await client.query<PreviewRow>(PREVIEW, [tokenHash])).rows[0]?.email_hint;
           const detail = hint
@@ -344,11 +329,8 @@ export function registerInvitationRoutes(app: FastifyInstance, guard: MemberGuar
           const mapped: Mapped = [403, "Forbidden", "recipient_mismatch", detail];
           return { mapped };
         }
-        const mapped = outcome ? acceptOutcomes[outcome] : undefined;
-        if (mapped) return { mapped };
-        expectOutcome(outcome, "ok", "already_member");
         if (!row?.workspace_id || !row.workspace_slug || !row.role) throw new Error("Accepted invitation has no workspace");
-        return { joined: { workspace: { id: row.workspace_id, slug: row.workspace_slug }, role: row.role, alreadyMember: outcome === "already_member" } };
+        return { joined: { workspace: { id: row.workspace_id, slug: row.workspace_slug }, role: row.role, alreadyMember: answer.outcome === "already_member" } };
       });
       if (reply.sent || !result) return reply;
       if (result.mapped) return problem(request, reply, ...result.mapped);

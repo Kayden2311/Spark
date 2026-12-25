@@ -1,7 +1,9 @@
 import type { FastifyInstance } from "fastify";
 
-import { problem } from "../responses.js";
-import { MUTATION_RATE_LIMIT, expectOutcome } from "../session-guard.js";
+import { answers } from "../outcomes.js";
+import { problem, workspaceNotFound, type Mapped } from "../responses.js";
+import { idsIn } from "../schemas.js";
+import { MUTATION_RATE_LIMIT } from "../session-guard.js";
 import type { MemberGuard } from "./guard.js";
 import { readWorkspace } from "./workspaces.js";
 
@@ -20,19 +22,9 @@ const memberResponse = {
   },
 } as const;
 
-const workspaceParams = {
-  type: "object",
-  required: ["workspaceId"],
-  properties: { workspaceId: { type: "string", format: "uuid" } },
-  additionalProperties: false,
-} as const;
+const workspaceParams = idsIn("workspaceId");
 
-const memberParams = {
-  type: "object",
-  required: ["workspaceId", "userId"],
-  properties: { workspaceId: { type: "string", format: "uuid" }, userId: { type: "string", format: "uuid" } },
-  additionalProperties: false,
-} as const;
+const memberParams = idsIn("workspaceId", "userId");
 
 interface MemberRow {
   user_id: string;
@@ -56,16 +48,15 @@ function toMember(row: MemberRow) {
 
 const LIST_MEMBERS = "SELECT user_id, display_name, avatar_url, email, role, joined_at FROM spark.ws_list_members($1)";
 
-type Mapped = [number, string, string, string];
-
-// Outcome -> [status, title, code, detail]. "not_found" is resolved separately: workspace vs member.
-const memberOutcomes: Record<string, Mapped> = {
+const memberNotFound: Mapped = [404, "Not Found", "member_not_found", "Member does not exist in this workspace."];
+const memberRefusals = {
   forbidden: [403, "Forbidden", "insufficient_role", "Your role does not allow this change."],
   last_owner: [409, "Conflict", "last_owner", "A workspace must keep at least one active owner."],
-};
+} as const;
 
-const workspaceNotFound: Mapped = [404, "Not Found", "workspace_not_found", "Workspace does not exist."];
-const memberNotFound: Mapped = [404, "Not Found", "member_not_found", "Member does not exist in this workspace."];
+// "not_found" goes on: the route then tells an unknown workspace from an unknown member.
+const roleAnswer = answers("ws_set_member_role", ["ok", "not_found"], memberRefusals);
+const removeAnswer = answers("ws_remove_member", ["ok", "not_found"], memberRefusals);
 
 export function registerMemberRoutes(app: FastifyInstance, guard: MemberGuard): void {
   app.get<{ Params: { workspaceId: string } }>(
@@ -110,13 +101,11 @@ export function registerMemberRoutes(app: FastifyInstance, guard: MemberGuard): 
           "SELECT spark.ws_set_member_role($1, $2, $3) AS outcome",
           [workspaceId, userId, request.body.role],
         );
-        const outcome = changed.rows[0]?.outcome;
-        if (outcome === "not_found") {
+        const answer = roleAnswer(changed.rows[0]?.outcome);
+        if (answer.refused) return { mapped: answer.refused };
+        if (answer.outcome === "not_found") {
           return { mapped: (await readWorkspace(client, member.userId, { id: workspaceId })) ? memberNotFound : workspaceNotFound };
         }
-        const mapped = outcome ? memberOutcomes[outcome] : undefined;
-        if (mapped) return { mapped };
-        expectOutcome(outcome, "ok");
         const list = await client.query<MemberRow>(LIST_MEMBERS, [workspaceId]);
         const row = list.rows.find((candidate) => candidate.user_id === userId);
         return row ? { member: toMember(row) } : { mapped: memberNotFound };
@@ -136,13 +125,11 @@ export function registerMemberRoutes(app: FastifyInstance, guard: MemberGuard): 
       const { workspaceId, userId } = request.params;
       const mapped = await guard.run(request, reply, member, async (client) => {
         const removed = await client.query<{ outcome: string }>("SELECT spark.ws_remove_member($1, $2) AS outcome", [workspaceId, userId]);
-        const outcome = removed.rows[0]?.outcome;
-        if (outcome === "not_found") {
+        const answer = removeAnswer(removed.rows[0]?.outcome);
+        if (answer.refused) return answer.refused;
+        if (answer.outcome === "not_found") {
           return (await readWorkspace(client, member.userId, { id: workspaceId })) ? memberNotFound : workspaceNotFound;
         }
-        const known = outcome ? memberOutcomes[outcome] : undefined;
-        if (known) return known;
-        expectOutcome(outcome, "ok");
         return null;
       });
       if (reply.sent || mapped === undefined) return reply;

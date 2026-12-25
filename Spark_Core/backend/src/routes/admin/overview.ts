@@ -1,8 +1,7 @@
 import type { FastifyInstance } from "fastify";
 
+import { count } from "../schemas.js";
 import { ADMINS, ANY_STAFF, type StaffGuard } from "./guard.js";
-
-const count = { type: "integer", minimum: 0 } as const;
 
 const overviewResponse = {
   type: "object",

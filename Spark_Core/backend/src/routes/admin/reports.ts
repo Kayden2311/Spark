@@ -1,8 +1,10 @@
 import type { FastifyInstance } from "fastify";
 
+import { answers } from "../outcomes.js";
 import { pageSize, toPage, withoutCursor } from "../pagination.js";
 import { problem } from "../responses.js";
-import { CONTENT_STAFF, MUTATION_RATE_LIMIT, expectOutcome, idParams, pageQueryProperties, readCursor, reasonProperty, type StaffGuard } from "./guard.js";
+import { count } from "../schemas.js";
+import { CONTENT_STAFF, MUTATION_RATE_LIMIT, idParams, pageQueryProperties, readCursor, reasonProperty, type StaffGuard } from "./guard.js";
 
 const REPORT_STATUSES = ["open", "reviewing", "resolved", "dismissed"] as const;
 type ReportStatus = (typeof REPORT_STATUSES)[number];
@@ -119,7 +121,6 @@ function contentSchema(withComments: boolean) {
 const LIST_SQL = "SELECT *, created_at::text AS cursor_ts FROM spark.staff_list_reports($1, $2, $3::timestamptz, $4, $5)";
 
 const TOP_COMMUNITIES = 5;
-const count = { type: "integer", minimum: 0 } as const;
 const hours = { type: ["number", "null"] } as const;
 
 interface ReportDayRow {
@@ -131,6 +132,11 @@ interface ReportDayRow {
 }
 
 const hoursOrNull = (value: string | null | undefined) => (value === null || value === undefined ? null : Number(value));
+
+const resolveAnswer = answers("staff_resolve_report", ["ok"], {
+  not_found: [404, "Not Found", "report_not_found", "Report does not exist."],
+  already_closed: [409, "Conflict", "report_already_closed", "This report has already been resolved or dismissed."],
+});
 
 export function registerReportRoutes(app: FastifyInstance, guard: StaffGuard): void {
   app.get<{ Querystring: { status?: ReportStatus; cursor?: string; limit?: number } }>(
@@ -377,9 +383,8 @@ export function registerReportRoutes(app: FastifyInstance, guard: StaffGuard): v
           reason,
         ])).rows[0]?.outcome);
       if (reply.sent) return reply;
-      if (outcome === "not_found") return problem(request, reply, 404, "Not Found", "report_not_found", "Report does not exist.");
-      if (outcome === "already_closed") return problem(request, reply, 409, "Conflict", "report_already_closed", "This report has already been resolved or dismissed.");
-      expectOutcome(outcome, "ok");
+      const { refused } = resolveAnswer(outcome);
+      if (refused) return problem(request, reply, ...refused);
       return { id: request.params.id, status: action === "dismiss" ? "dismissed" : "resolved" };
     },
   );

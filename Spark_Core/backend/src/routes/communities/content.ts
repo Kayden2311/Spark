@@ -3,15 +3,14 @@ import type { Pool, PoolClient } from "pg";
 
 import { readSessionTokenHash } from "../../infrastructure/database/session.js";
 import { parseIdempotencyKey } from "../../modules/work/domain/idempotency.js";
-import { problem } from "../responses.js";
-import { type Member, type MemberGuard } from "../workspace/guard.js";
-import type { Mapped } from "./access.js";
-import { NO_NUL, readAs, type Viewer } from "./discovery.js";
+import { communityNotFound, problem, type Mapped } from "../responses.js";
+import { idsIn, nullableString } from "../schemas.js";
+import type { Member, MemberGuard } from "../workspace/guard.js";
+import { readAs, type Viewer } from "./discovery.js";
 
 // Shared by the post and comment routes: schemas, row shapes, viewer flags and error mapping.
 
 export const PAGE_LIMIT = 20;
-export { NO_NUL };
 
 // Create limits are per member: the bucket is keyed on the session token hash (the request address when
 // there is no session cookie) and the window is longer than the 60 s mutation window.
@@ -24,22 +23,9 @@ export const POST_CREATE_RATE_LIMIT = memberLimit(10);
 export const COMMENT_CREATE_RATE_LIMIT = memberLimit(30);
 export const REPORT_RATE_LIMIT = memberLimit(20);
 
-const uuid = { type: "string", format: "uuid" } as const;
-const nullableString = { type: ["string", "null"] } as const;
+export const postParams = idsIn("postId");
 
-export const postParams = {
-  type: "object",
-  required: ["postId"],
-  properties: { postId: uuid },
-  additionalProperties: false,
-} as const;
-
-export const commentParams = {
-  type: "object",
-  required: ["commentId"],
-  properties: { commentId: uuid },
-  additionalProperties: false,
-} as const;
+export const commentParams = idsIn("commentId");
 
 // Fastify strips unknown keys instead of failing; propertyNames makes them a 400.
 export const pageQuery = {
@@ -268,10 +254,6 @@ export const communityFrozen: Mapped = [409, "Conflict", "community_frozen", "Th
 export const contentHidden: Mapped = [409, "Conflict", "content_hidden", "Moderators hid this content; it cannot be changed."];
 export const keyReused: Mapped = [409, "Conflict", "idempotency_key_reused", "This Idempotency-Key was already used for a different request."];
 
-export function invalidIfMatch(request: FastifyRequest, reply: FastifyReply) {
-  return problem(request, reply, 400, "Bad Request", "invalid_if_match", "If-Match must be a single strong entity tag such as \"v1\".");
-}
-
 function isRetryable(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && (error.code === "40001" || error.code === "40P01");
 }
@@ -318,7 +300,7 @@ export async function readContent<T>(
     return await readAs(pool, request, reply, viewer, work);
   } catch (error) {
     if (isNamedError(error, "P0002", "Community not found")) {
-      void problem(request, reply, 404, "Not Found", "community_not_found", "Community not found.");
+      void problem(request, reply, ...communityNotFound);
     } else if (isNamedError(error, "P0002", "Post not found")) {
       void problem(request, reply, ...postNotFound);
     } else if (isNamedError(error, "42501", "Community members only")) {

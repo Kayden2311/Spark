@@ -12,6 +12,7 @@ import { registerCommunityRoutes } from "./routes/communities/index.js";
 import { registerAdminRoutes } from "./routes/admin/index.js";
 import { registerWorkspaceRoutes } from "./routes/workspace/index.js";
 import { registerOriginGuard } from "./routes/origin-guard.js";
+import { registerTextGuard } from "./routes/text-guard.js";
 import { registerCredentialRoutes } from "./routes/auth-credentials.js";
 import { registerAuthProxyRoutes } from "./routes/auth-proxy.js";
 import { registerAuthRoutes } from "./routes/auth.js";
@@ -146,6 +147,8 @@ async function createBaseApp(options: BaseAppOptions): Promise<FastifyInstance> 
         requestId: request.id,
       });
   });
+
+  registerTextGuard(app);
 
   await app.register(swagger, {
     openapi: { info: { title: options.title, version: "0.1.0" } },

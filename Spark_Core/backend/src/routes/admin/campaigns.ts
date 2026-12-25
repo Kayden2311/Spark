@@ -4,9 +4,10 @@ import type { FastifyInstance } from "fastify";
 import type { PoolClient } from "pg";
 
 import { communities, promotionCampaigns, promotionPlacements, users } from "../../infrastructure/database/schema.js";
+import { answers } from "../outcomes.js";
 import { pageSize, toPage, withoutCursor, type Cursor } from "../pagination.js";
-import { problem } from "../responses.js";
-import { CAMPAIGN_STAFF, MUTATION_RATE_LIMIT, expectOutcome, idParams, pageQueryProperties, readCursor, reasonProperty, type StaffGuard } from "./guard.js";
+import { problem, type Mapped } from "../responses.js";
+import { CAMPAIGN_STAFF, MUTATION_RATE_LIMIT, idParams, pageQueryProperties, readCursor, reasonProperty, type StaffGuard } from "./guard.js";
 
 const REVIEW_STATUSES = ["draft", "pending", "approved", "rejected"] as const;
 type ReviewStatus = (typeof REVIEW_STATUSES)[number];
@@ -83,6 +84,13 @@ function cursorCondition(cursor: Cursor | null): SQL | undefined {
   return cursor ? sql`(${promotionCampaigns.createdAt}, ${promotionCampaigns.id}) < (${cursor.createdAt}::timestamptz, ${cursor.id}::uuid)` : undefined;
 }
 
+const campaignNotFound: Mapped = [404, "Not Found", "campaign_not_found", "Campaign does not exist."];
+const reviewAnswer = answers("staff_review_campaign", ["ok"], {
+  not_found: campaignNotFound,
+  not_pending: [409, "Conflict", "campaign_not_pending", "Only campaigns awaiting review can be approved or rejected."],
+  community_unavailable: [409, "Conflict", "community_unavailable", "The community is frozen or archived, so this campaign cannot be approved. It can still be rejected."],
+});
+
 export function registerCampaignRoutes(app: FastifyInstance, guard: StaffGuard): void {
   app.get<{ Querystring: { status?: ReviewStatus; cursor?: string; limit?: number } }>(
     "/api/v1/admin/campaigns",
@@ -121,7 +129,7 @@ export function registerCampaignRoutes(app: FastifyInstance, guard: StaffGuard):
       const rows = await guard.run(request, reply, staff, (client) => selectCampaigns(client, [eq(promotionCampaigns.id, request.params.id)], 1));
       if (reply.sent) return reply;
       const campaign = rows?.[0];
-      if (!campaign) return problem(request, reply, 404, "Not Found", "campaign_not_found", "Campaign does not exist.");
+      if (!campaign) return problem(request, reply, ...campaignNotFound);
       return withoutCursor(campaign);
     },
   );
@@ -147,12 +155,8 @@ export function registerCampaignRoutes(app: FastifyInstance, guard: StaffGuard):
       const outcome = await guard.run(request, reply, staff, async (client) =>
         (await client.query<{ outcome: string }>("SELECT spark.staff_review_campaign($1, $2, $3) AS outcome", [request.params.id, decision, reason])).rows[0]?.outcome);
       if (reply.sent) return reply;
-      if (outcome === "not_found") return problem(request, reply, 404, "Not Found", "campaign_not_found", "Campaign does not exist.");
-      if (outcome === "not_pending") return problem(request, reply, 409, "Conflict", "campaign_not_pending", "Only campaigns awaiting review can be approved or rejected.");
-      if (outcome === "community_unavailable") {
-        return problem(request, reply, 409, "Conflict", "community_unavailable", "The community is frozen or archived, so this campaign cannot be approved. It can still be rejected.");
-      }
-      expectOutcome(outcome, "ok");
+      const { refused } = reviewAnswer(outcome);
+      if (refused) return problem(request, reply, ...refused);
       return { id: request.params.id, reviewStatus: decision === "approve" ? "approved" : "rejected" };
     },
   );

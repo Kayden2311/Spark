@@ -16,12 +16,13 @@ import {
   varianceDays,
   type MilestoneState,
   type ScopeAggregate,
-  type WindowedProject,
   type Unit,
+  type WindowedProject,
 } from "../../modules/work/domain/metrics.js";
-import { problem } from "../responses.js";
+import { problem, projectNotFound, sprintNotFound, workspaceNotFound } from "../responses.js";
+import { idsIn, nullableString, uuid } from "../schemas.js";
 import type { MemberGuard } from "./guard.js";
-import { readPeriods, SELECT_SPRINT, sprintResponse, toSprint, type MethodologyPeriod, type SprintRow } from "./planning.js";
+import { SELECT_SPRINT, readPeriods, sprintResponse, toSprint, type MethodologyPeriod, type SprintRow } from "./planning.js";
 
 // Project insights (M5): read-only. Every route resolves the project through RLS first (404 otherwise), then reads
 // inside the session-bound transaction with explicit tenant_id and project_id filters. The history replay lives in
@@ -39,16 +40,12 @@ const THROUGHPUT_DAYS = 14;
 const REFERENCE_DAYS = 90;
 const DEFAULT_DAYS = 30;
 
-const projectNotFound = [404, "Not Found", "project_not_found", "Project does not exist."] as const;
-const sprintNotFound = [404, "Not Found", "sprint_not_found", "Sprint does not exist."] as const;
 const periodNotFound = [404, "Not Found", "period_not_found", "Period does not exist."] as const;
-const workspaceNotFound = [404, "Not Found", "workspace_not_found", "Workspace does not exist."] as const;
 const sprintMissingDates = [409, "Conflict", "sprint_missing_dates", "Set the sprint's start and end dates to see its burndown."] as const;
 
 // ---------- Schemas ----------
 
-const uuid = { type: "string", format: "uuid" } as const;
-const projectParams = { type: "object", required: ["projectId"], properties: { projectId: uuid }, additionalProperties: false } as const;
+const projectParams = idsIn("projectId");
 
 // Fastify's validator strips unknown keys instead of failing (removeAdditional); propertyNames makes them a 400.
 const rangeQuery = {
@@ -63,11 +60,10 @@ const periodQuery = {
   properties: { period: uuid },
   additionalProperties: false,
 } as const;
-const sprintParams = { type: "object", required: ["sprintId"], properties: { sprintId: uuid }, additionalProperties: false } as const;
-const workspaceParams = { type: "object", required: ["workspaceId"], properties: { workspaceId: uuid }, additionalProperties: false } as const;
+const sprintParams = idsIn("sprintId");
+const workspaceParams = idsIn("workspaceId");
 const noQuery = { type: "object", propertyNames: false, additionalProperties: false } as const;
 
-const nullableString = { type: ["string", "null"] } as const;
 const nullableNumber = { type: ["number", "null"] } as const;
 const userRef = { type: ["object", "null"], properties: { id: { type: "string" }, displayName: { type: "string" } } } as const;
 const rangeResponse = { type: "object", properties: { from: { type: "string" }, to: { type: "string" } } } as const;

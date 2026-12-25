@@ -4,9 +4,11 @@ import type { FastifyInstance } from "fastify";
 import type { PoolClient } from "pg";
 
 import { communities, platformAuditEvents, users } from "../../infrastructure/database/schema.js";
+import { answers } from "../outcomes.js";
 import { pageSize, toPage, withoutCursor } from "../pagination.js";
-import { problem } from "../responses.js";
-import { COMMUNITY_STAFF, MUTATION_RATE_LIMIT, expectOutcome, idParams, likePattern, pageQueryProperties, readCursor, reasonProperty, type StaffGuard } from "./guard.js";
+import { problem, type Mapped } from "../responses.js";
+import { count } from "../schemas.js";
+import { COMMUNITY_STAFF, MUTATION_RATE_LIMIT, idParams, likePattern, pageQueryProperties, readCursor, reasonProperty, type StaffGuard } from "./guard.js";
 
 const COMMUNITY_STATES = ["active", "featured", "frozen", "archived"] as const;
 const COMMUNITY_FILTERS = [...COMMUNITY_STATES, "flagged"] as const;
@@ -160,7 +162,6 @@ function stateCondition(filter: CommunityFilter | undefined): SQL | undefined {
 }
 
 const STATS_RANGES = [7, 30, 90] as const;
-const count = { type: "integer", minimum: 0 } as const;
 const growthTotals = { type: "object", properties: { newMembers: count, newCommunities: count } } as const;
 
 interface CommunityDayRow {
@@ -188,6 +189,10 @@ function growthOf(points: CommunityDay[]) {
     newCommunities: points.reduce((total, point) => total + point.newCommunities, 0),
   };
 }
+
+const communityMissing: Mapped = [404, "Not Found", "community_not_found", "Community does not exist."];
+// "invalid_transition" goes on: its detail names the action.
+const moderateAnswer = answers("staff_moderate_community", ["ok", "invalid_transition"], { not_found: communityMissing });
 
 export function registerCommunityRoutes(app: FastifyInstance, guard: StaffGuard): void {
   app.get<{ Querystring: { status?: CommunityFilter; search?: string; cursor?: string; limit?: number } }>(
@@ -350,7 +355,7 @@ export function registerCommunityRoutes(app: FastifyInstance, guard: StaffGuard)
         return { row, health: health.get(row.id) ?? EMPTY_HEALTH, series: series.rows, history };
       });
       if (reply.sent) return reply;
-      if (!detail) return problem(request, reply, 404, "Not Found", "community_not_found", "Community does not exist.");
+      if (!detail) return problem(request, reply, ...communityMissing);
       return {
         community: withoutCursor(toCommunity(detail.row, detail.health)),
         series: detail.series.map((point) => ({ day: point.day, newMembers: Number(point.new_members), posts: Number(point.posts), comments: Number(point.comments), reportsOpened: Number(point.reports_opened) })),
@@ -380,11 +385,11 @@ export function registerCommunityRoutes(app: FastifyInstance, guard: StaffGuard)
       const outcome = await guard.run(request, reply, staff, async (client) =>
         (await client.query<{ outcome: string }>("SELECT spark.staff_moderate_community($1, $2, $3) AS outcome", [request.params.id, action, reason])).rows[0]?.outcome);
       if (reply.sent) return reply;
-      if (outcome === "not_found") return problem(request, reply, 404, "Not Found", "community_not_found", "Community does not exist.");
-      if (outcome === "invalid_transition") {
+      const answer = moderateAnswer(outcome);
+      if (answer.refused) return problem(request, reply, ...answer.refused);
+      if (answer.outcome === "invalid_transition") {
         return problem(request, reply, 409, "Conflict", "invalid_transition", `The community's current state does not allow "${action}".`);
       }
-      expectOutcome(outcome, "ok");
       return { id: request.params.id, state: RESULTING_STATE[action] };
     },
   );
