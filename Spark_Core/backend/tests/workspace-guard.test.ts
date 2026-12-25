@@ -1,7 +1,7 @@
 import Fastify from "fastify";
 import { describe, expect, it } from "vitest";
 
-import { createMemberGuard, preconditionFailed, preconditionRequired } from "../src/routes/workspace/guard.js";
+import { createMemberGuard, preconditionFailed, requireVersion } from "../src/routes/workspace/guard.js";
 import { fakePool, principalRow, type QueryHandler } from "./fake-pool.js";
 
 const token = "a".repeat(64);
@@ -18,7 +18,10 @@ async function harness(work: () => Promise<unknown>, session: QueryHandler = () 
     return result === undefined ? reply : { ok: true };
   });
   app.get("/412", async (request, reply) => preconditionFailed(request, reply, { id: "x", version: 2 }));
-  app.get("/428", async (request, reply) => preconditionRequired(request, reply));
+  app.get("/versioned", async (request, reply) => {
+    const version = requireVersion(request, reply);
+    return version === undefined ? reply : { version };
+  });
   return { app, calls };
 }
 
@@ -78,13 +81,22 @@ describe("member guard", () => {
     expect(response.statusCode).toBe(500);
   });
 
-  it("builds 412 and 428 problems", async () => {
+  it("answers 412 with the current representation", async () => {
     const { app } = await harness(async () => 1);
     const stale = await app.inject({ method: "GET", url: "/412" });
     expect(stale.statusCode).toBe(412);
     expect(stale.json()).toMatchObject({ code: "version_mismatch", current: { id: "x", version: 2 } });
-    const missing = await app.inject({ method: "GET", url: "/428" });
+  });
+
+  it("reads the If-Match version, or answers 428 without one and 400 for a malformed one", async () => {
+    const { app } = await harness(async () => 1);
+    const versioned = (ifMatch?: string) => app.inject({ method: "GET", url: "/versioned", headers: ifMatch === undefined ? {} : { "if-match": ifMatch } });
+    expect((await versioned('"v3"')).json()).toEqual({ version: 3 });
+    const missing = await versioned();
     expect(missing.statusCode).toBe(428);
     expect(missing.json()).toMatchObject({ code: "precondition_required" });
+    const malformed = await versioned("*");
+    expect(malformed.statusCode).toBe(400);
+    expect(malformed.json()).toMatchObject({ code: "invalid_if_match" });
   });
 });

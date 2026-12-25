@@ -1,10 +1,12 @@
 import type { FastifyInstance } from "fastify";
 
-import { problem } from "../responses.js";
+import { answers } from "../outcomes.js";
+import { problem, type Mapped } from "../responses.js";
+import { noQuery } from "../schemas.js";
 import { MUTATION_RATE_LIMIT } from "../session-guard.js";
 import type { MemberGuard } from "../workspace/guard.js";
-import { accessDenied, communityParams, mapOutcome, noQuery, runCommunity, type Mapped } from "./access.js";
-import { NO_NUL, REPORT_RATE_LIMIT, commentNotFound, commentParams, postNotFound, postParams, runWrite } from "./content.js";
+import { accessDenied, communityParams, runCommunity } from "./access.js";
+import { REPORT_RATE_LIMIT, commentNotFound, commentParams, postNotFound, postParams, runWrite } from "./content.js";
 
 // Reports and moderation: every route needs a session and answers private, no-store (the guard sets it,
 // the error handler repeats it). No response ever carries a reporter: reporters have no endpoint to read
@@ -20,7 +22,7 @@ const reportBody = {
   propertyNames: { enum: ["reason", "details"] },
   properties: {
     reason: { type: "string", enum: REASONS },
-    details: { type: "string", maxLength: 4000, pattern: NO_NUL },
+    details: { type: "string", maxLength: 4000 },
   },
   additionalProperties: false,
 } as const;
@@ -31,7 +33,7 @@ const moderationBody = {
   propertyNames: { enum: ["action", "reason"] },
   properties: {
     action: { type: "string", enum: ACTIONS },
-    reason: { type: "string", maxLength: 4000, pattern: NO_NUL },
+    reason: { type: "string", maxLength: 4000 },
   },
   additionalProperties: false,
 } as const;
@@ -79,17 +81,6 @@ const queueResponse = {
 
 const ownContent: Mapped = [409, "Conflict", "own_content", "You cannot report your own content."];
 
-type Kind = "post" | "comment";
-
-const reportOutcomes: Record<Kind, Record<string, Mapped>> = {
-  post: { not_found: postNotFound, own_content: ownContent },
-  comment: { not_found: commentNotFound, own_content: ownContent },
-};
-const moderateOutcomes: Record<Kind, Record<string, Mapped>> = {
-  post: { not_found: postNotFound, forbidden: accessDenied },
-  comment: { not_found: commentNotFound, forbidden: accessDenied },
-};
-
 interface QueueRow {
   target_kind: string;
   target_id: string;
@@ -112,12 +103,15 @@ const QUEUE_SQL = `SELECT target_kind, target_id, post_id, post_title, excerpt, 
   latest_details, first_reported_at, last_reported_at FROM spark.community_report_queue($1::uuid)`;
 
 const targets = [
-  { kind: "post", path: "posts/:postId", idParam: "postId", params: postParams },
-  { kind: "comment", path: "comments/:commentId", idParam: "commentId", params: commentParams },
+  { kind: "post", path: "posts/:postId", idParam: "postId", params: postParams, notFound: postNotFound },
+  { kind: "comment", path: "comments/:commentId", idParam: "commentId", params: commentParams, notFound: commentNotFound },
 ] as const;
 
 export function registerModerationRoutes(app: FastifyInstance, guard: MemberGuard): void {
-  for (const { kind, path, idParam, params } of targets) {
+  for (const { kind, path, idParam, params, notFound } of targets) {
+    const reportAnswer = answers("ws_report_content", ["reported", "already_reported"], { not_found: notFound, own_content: ownContent });
+    const moderateAnswer = answers("ws_moderate_content", ["ok", "unchanged"], { not_found: notFound, forbidden: accessDenied });
+
     app.post<{ Params: Record<string, string>; Body: { reason: (typeof REASONS)[number]; details?: string } }>(
       `/api/v1/${path}/reports`,
       {
@@ -141,10 +135,10 @@ export function registerModerationRoutes(app: FastifyInstance, guard: MemberGuar
             [kind, request.params[idParam], reason, details ?? null],
           );
           const row = reported.rows[0];
-          const mapped = mapOutcome(reportOutcomes[kind], row?.outcome, "reported", "already_reported");
-          if (mapped) return { mapped };
+          const answer = reportAnswer(row?.outcome);
+          if (answer.refused) return { mapped: answer.refused };
           if (!row?.report_id) throw new Error("Report outcome has no id");
-          return { id: row.report_id, created: row.outcome === "reported" };
+          return { id: row.report_id, created: answer.outcome === "reported" };
         });
         if (reply.sent || !result) return reply;
         if (result.mapped) return problem(request, reply, ...result.mapped);
@@ -174,8 +168,8 @@ export function registerModerationRoutes(app: FastifyInstance, guard: MemberGuar
             [kind, request.params[idParam], action, reason],
           );
           const row = moderated.rows[0];
-          const mapped = mapOutcome(moderateOutcomes[kind], row?.outcome, "ok", "unchanged");
-          if (mapped) return { mapped };
+          const answer = moderateAnswer(row?.outcome);
+          if (answer.refused) return { mapped: answer.refused };
           if (!row?.moderation_status) throw new Error("Moderation outcome has no status");
           // The status change bumped the version: read it back so clients can send a correct If-Match next.
           const current = await client.query<{ version: number }>(
@@ -184,7 +178,7 @@ export function registerModerationRoutes(app: FastifyInstance, guard: MemberGuar
           );
           const version = current.rows[0]?.version;
           if (version === undefined) throw new Error("Moderated target is not readable");
-          return { moderation: row.moderation_status, reportsClosed: Number(row.reports_closed ?? 0), changed: row.outcome === "ok", version };
+          return { moderation: row.moderation_status, reportsClosed: Number(row.reports_closed ?? 0), changed: answer.outcome === "ok", version };
         });
         if (reply.sent || !result) return reply;
         if (result.mapped) return problem(request, reply, ...result.mapped);

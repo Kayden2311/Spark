@@ -3,14 +3,15 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import type { FastifyInstance } from "fastify";
 
 import { communityMemberships, platformAuditEvents, userEmails, users, workspaceMemberships } from "../../infrastructure/database/schema.js";
+import { answers } from "../outcomes.js";
 import { pageSize, toPage } from "../pagination.js";
 import { problem } from "../responses.js";
+import { uuid } from "../schemas.js";
 import {
   ADMINS,
   MUTATION_RATE_LIMIT,
   PLATFORM_ROLES,
   SUPER_ADMINS,
-  expectOutcome,
   idParams,
   likePattern,
   pageQueryProperties,
@@ -62,13 +63,21 @@ const userDetail = {
   },
 } as const;
 
-const statusOutcomes: Record<string, [number, string, string, string]> = {
+const statusAnswer = answers("staff_set_user_status", ["ok"], {
   self: [400, "Bad Request", "self_suspension_prohibited", "You cannot suspend your own account."],
   forbidden: [403, "Forbidden", "insufficient_permissions", "Only a super admin can change the status of an admin-tier account."],
   not_found: [404, "Not Found", "user_not_found", "User does not exist."],
   last_super_admin: [409, "Conflict", "last_super_admin", "The last active super admin cannot be suspended."],
   unchanged: [409, "Conflict", "status_unchanged", "The user already has this status."],
-};
+});
+const grantAnswer = answers("staff_grant_role", ["granted"], {
+  exists: [409, "Conflict", "role_already_assigned", "The user already holds this platform role."],
+  not_found: [404, "Not Found", "user_not_found", "User does not exist or is not active."],
+});
+// DELETE is idempotent: revoking a role the user does not hold leaves the same final state (204, no audit row).
+const revokeAnswer = answers("staff_revoke_role", ["revoked", "not_found"], {
+  last_super_admin: [409, "Conflict", "last_super_admin", "The last active super admin cannot be removed."],
+});
 
 export function registerUserRoutes(app: FastifyInstance, guard: StaffGuard): void {
   app.get<{ Querystring: { search?: string; status?: UserStatus; role?: PlatformRole; cursor?: string; limit?: number } }>(
@@ -342,9 +351,8 @@ export function registerUserRoutes(app: FastifyInstance, guard: StaffGuard): voi
       const outcome = await guard.run(request, reply, staff, async (client) =>
         (await client.query<{ outcome: string }>("SELECT spark.staff_set_user_status($1, $2, $3) AS outcome", [request.params.id, status, reason])).rows[0]?.outcome);
       if (reply.sent) return reply;
-      const mapped = outcome ? statusOutcomes[outcome] : undefined;
-      if (mapped) return problem(request, reply, ...mapped);
-      expectOutcome(outcome, "ok");
+      const { refused } = statusAnswer(outcome);
+      if (refused) return problem(request, reply, ...refused);
       return { id: request.params.id, status };
     },
   );
@@ -370,14 +378,12 @@ export function registerUserRoutes(app: FastifyInstance, guard: StaffGuard): voi
       const outcome = await guard.run(request, reply, staff, async (client) =>
         (await client.query<{ outcome: string }>("SELECT spark.staff_grant_role($1, $2, $3) AS outcome", [request.params.id, role, reason])).rows[0]?.outcome);
       if (reply.sent) return reply;
-      if (outcome === "exists") return problem(request, reply, 409, "Conflict", "role_already_assigned", "The user already holds this platform role.");
-      if (outcome === "not_found") return problem(request, reply, 404, "Not Found", "user_not_found", "User does not exist or is not active.");
-      expectOutcome(outcome, "granted");
+      const { refused } = grantAnswer(outcome);
+      if (refused) return problem(request, reply, ...refused);
       return reply.code(201).send({ userId: request.params.id, role });
     },
   );
 
-  // DELETE is idempotent: revoking a role the user does not hold leaves the same final state (204, no audit row).
   app.delete<{ Params: { id: string; role: PlatformRole }; Body: { reason: string } }>(
     "/api/v1/admin/users/:id/roles/:role",
     {
@@ -386,7 +392,7 @@ export function registerUserRoutes(app: FastifyInstance, guard: StaffGuard): voi
         params: {
           type: "object",
           required: ["id", "role"],
-          properties: { id: { type: "string", format: "uuid" }, role: { type: "string", enum: PLATFORM_ROLES } },
+          properties: { id: uuid, role: { type: "string", enum: PLATFORM_ROLES } },
           additionalProperties: false,
         },
         body: { type: "object", required: ["reason"], properties: { reason: reasonProperty }, additionalProperties: false },
@@ -398,8 +404,8 @@ export function registerUserRoutes(app: FastifyInstance, guard: StaffGuard): voi
       const outcome = await guard.run(request, reply, staff, async (client) =>
         (await client.query<{ outcome: string }>("SELECT spark.staff_revoke_role($1, $2, $3) AS outcome", [request.params.id, request.params.role, request.body.reason])).rows[0]?.outcome);
       if (reply.sent) return reply;
-      if (outcome === "last_super_admin") return problem(request, reply, 409, "Conflict", "last_super_admin", "The last active super admin cannot be removed.");
-      expectOutcome(outcome, "revoked", "not_found");
+      const { refused } = revokeAnswer(outcome);
+      if (refused) return problem(request, reply, ...refused);
       return reply.code(204).send();
     },
   );

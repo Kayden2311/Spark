@@ -60,7 +60,7 @@ export function GroupedBars({ data, series, xKey = "label", height = 240, valueF
           <XAxis axisLine={false} dataKey={xKey} interval="preserveStartEnd" tick={axis} tickLine={false} tickMargin={8} />
           <YAxis allowDecimals={false} axisLine={false} tick={axis} tickFormatter={(value: number) => valueFormat(value)} tickLine={false} width={48} />
           <Tooltip
-            content={(props) => <GroupTooltip {...(props as unknown as { active?: boolean; payload?: Array<{ dataKey?: unknown; value?: unknown }>; label?: string })} series={series} valueFormat={valueFormat} />}
+            content={(props) => <GroupTooltip {...props} series={series} valueFormat={valueFormat} />}
             cursor={{ fill: "rgba(148, 163, 184, .12)" }}
             isAnimationActive={false}
           />

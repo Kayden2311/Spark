@@ -2,21 +2,14 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { PoolClient } from "pg";
 
 import { STAGE_CODES, TOPIC_SLUGS } from "../../modules/communities/domain/catalog.js";
-import { formatEtag, parseIfMatch } from "../../modules/work/domain/etag.js";
-import { problem } from "../responses.js";
+import { formatEtag } from "../../modules/work/domain/etag.js";
+import { answers } from "../outcomes.js";
+import { communityNotFound, problem, workspaceNotFound, type Mapped } from "../responses.js";
+import { idsIn, noQuery, nullableString, uuid } from "../schemas.js";
 import { MUTATION_RATE_LIMIT } from "../session-guard.js";
-import { preconditionFailed, preconditionRequired, type Member, type MemberGuard } from "../workspace/guard.js";
-import {
-  accessDenied,
-  communityNotFound,
-  communityParams,
-  mapOutcome,
-  noQuery,
-  runCommunity,
-  workspaceNotFound,
-  type Mapped,
-} from "./access.js";
-import { CARD_COLUMNS, NO_NUL, cardResponse, detailResponse, readCommunityDetail, toCard, type CardRow, type CommunityDetail } from "./discovery.js";
+import { preconditionFailed, requireVersion, type Member, type MemberGuard } from "../workspace/guard.js";
+import { accessDenied, communityParams, runCommunity } from "./access.js";
+import { CARD_COLUMNS, cardResponse, detailResponse, readCommunityDetail, toCard, type CardRow, type CommunityDetail } from "./discovery.js";
 
 const SLUG_PATTERN = "^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$";
 // GET /communities/filters shadows a community with this slug, so it can never be created.
@@ -30,32 +23,18 @@ const CREATE_RATE_LIMIT = { rateLimit: { max: 10, timeWindow: 60 * 60 * 1000 } }
 
 // ---------- Schemas ----------
 
-const uuid = { type: "string", format: "uuid" } as const;
-const nullableString = { type: ["string", "null"] } as const;
+const workspaceParams = idsIn("workspaceId");
 
-const workspaceParams = {
-  type: "object",
-  required: ["workspaceId"],
-  properties: { workspaceId: uuid },
-  additionalProperties: false,
-} as const;
-
-const memberParams = {
-  type: "object",
-  required: ["communityId", "userId"],
-  properties: { communityId: uuid, userId: uuid },
-  additionalProperties: false,
-} as const;
+const memberParams = idsIn("communityId", "userId");
 
 // Lengths are upper bounds; trimming and blank checks are the database's (22023 -> invalid_input).
-// NO_NUL keeps a NUL byte (which Postgres text cannot hold) a 400 instead of a 500.
 const fieldSchemas = {
-  name: { type: "string", maxLength: 80, pattern: NO_NUL },
-  tagline: { type: "string", maxLength: 90, pattern: NO_NUL },
-  description: { type: "string", maxLength: 2000, pattern: NO_NUL },
+  name: { type: "string", maxLength: 80 },
+  tagline: { type: "string", maxLength: 90 },
+  description: { type: "string", maxLength: 2000 },
   visibility: { type: "string", enum: VISIBILITIES },
   countryCode: { type: ["string", "null"], pattern: "^[A-Z]{2}$" },
-  city: { type: ["string", "null"], maxLength: 80, pattern: NO_NUL },
+  city: { type: ["string", "null"], maxLength: 80 },
   stage: { type: "string", enum: STAGE_CODES },
   topics: { type: "array", minItems: 1, maxItems: 4, uniqueItems: true, items: { type: "string", enum: TOPIC_SLUGS } },
 } as const;
@@ -192,37 +171,38 @@ const memberNotFound: Mapped = [404, "Not Found", "member_not_found", "Member no
 const lastOwner: Mapped = [409, "Conflict", "last_owner", "A community must keep at least one active owner."];
 const slugTaken: Mapped = [409, "Conflict", "slug_taken", "That community address is already taken."];
 
-const createOutcomes: Record<string, Mapped> = {
+const createAnswer = answers("ws_create_community", ["ok"], {
   not_found: workspaceNotFound,
   forbidden: insufficientRole("Only a workspace owner or admin can create communities."),
   slug_taken: slugTaken,
   too_many_communities: [409, "Conflict", "too_many_communities", "This workspace already hosts the maximum number of communities."],
-};
+});
 
-const updateOutcomes: Record<string, Mapped> = {
+const updateAnswer = answers("ws_update_community", ["ok", "version_mismatch"], {
   not_found: communityNotFound,
   forbidden: insufficientRole("Only a community owner or a workspace owner or admin can change community settings."),
-};
+});
 
-const addOutcomes: Record<string, Mapped> = {
+const addAnswer = answers("ws_add_community_member", ["ok"], {
   not_found: communityNotFound,
   forbidden: insufficientRole("Only community managers can add members."),
   already_member: [409, "Conflict", "already_member", "This person is already a member of the community."],
   not_in_workspace: [422, "Unprocessable Content", "not_in_workspace", "Only active members of the host workspace can be added."],
   community_frozen: [409, "Conflict", "community_frozen", "This community is frozen and does not take new members right now."],
-};
+});
 
-const roleOutcomes: Record<string, Mapped> = {
+const roleAnswer = answers("ws_set_community_role", ["ok"], {
   not_found: memberNotFound,
   forbidden: insufficientRole("Only a community owner or a workspace owner or admin can change roles."),
   last_owner: lastOwner,
-};
+});
 
-const removeOutcomes: Record<string, Mapped> = {
+const leaveAnswer = answers("ws_leave_community", ["ok"], { not_found: memberNotFound, last_owner: lastOwner });
+const removeAnswer = answers("ws_remove_community_member", ["ok"], {
   not_found: memberNotFound,
   forbidden: insufficientRole("Your role does not allow removing this member."),
   last_owner: lastOwner,
-};
+});
 
 // ---------- Helpers ----------
 
@@ -230,10 +210,6 @@ async function detailOrThrow(client: PoolClient, communityId: string): Promise<C
   const detail = await readCommunityDetail(client, communityId);
   if (!detail) throw new Error("Community is not readable after a write");
   return detail;
-}
-
-function invalidIfMatch(request: FastifyRequest, reply: FastifyReply) {
-  return problem(request, reply, 400, "Bad Request", "invalid_if_match", "If-Match must be a single strong entity tag such as \"v1\".");
 }
 
 // ---------- Routes ----------
@@ -257,8 +233,8 @@ export function registerManagementRoutes(app: FastifyInstance, guard: MemberGuar
             body.countryCode ?? null, body.city ?? null, body.stage, body.topics],
         );
         const row = created.rows[0];
-        const mapped = mapOutcome(createOutcomes, row?.outcome, "ok");
-        if (mapped) return { mapped };
+        const { refused } = createAnswer(row?.outcome);
+        if (refused) return { mapped: refused };
         if (!row?.community_id) throw new Error("Created community has no id");
         return { detail: await detailOrThrow(client, row.community_id) };
       });
@@ -292,19 +268,17 @@ export function registerManagementRoutes(app: FastifyInstance, guard: MemberGuar
     async (request, reply) => {
       const member = await guard.authenticate(request, reply);
       if (!member) return reply;
-      const expected = parseIfMatch(request.headers["if-match"]);
-      if (expected === null) return preconditionRequired(request, reply);
-      if (expected === "invalid") return invalidIfMatch(request, reply);
+      const expected = requireVersion(request, reply);
+      if (expected === undefined) return reply;
       const { communityId } = request.params;
       const result = await run(request, reply, member, async (client) => {
         const updated = await client.query<{ outcome: string; settings_version: number | null }>(
           "SELECT outcome, settings_version FROM spark.ws_update_community($1, $2, $3)",
           [communityId, expected, JSON.stringify(request.body)],
         );
-        const outcome = updated.rows[0]?.outcome;
-        const mapped = mapOutcome(updateOutcomes, outcome, "ok", "version_mismatch");
-        if (mapped) return { mapped };
-        return { detail: await detailOrThrow(client, communityId), stale: outcome === "version_mismatch" };
+        const answer = updateAnswer(updated.rows[0]?.outcome);
+        if (answer.refused) return { mapped: answer.refused };
+        return { detail: await detailOrThrow(client, communityId), stale: answer.outcome === "version_mismatch" };
       });
       if (reply.sent || !result) return reply;
       if (result.mapped) return problem(request, reply, ...result.mapped);
@@ -389,8 +363,8 @@ export function registerManagementRoutes(app: FastifyInstance, guard: MemberGuar
       const { userId } = request.body;
       const result = await run(request, reply, member, async (client) => {
         const added = await client.query<{ outcome: string }>("SELECT spark.ws_add_community_member($1, $2) AS outcome", [communityId, userId]);
-        const mapped = mapOutcome(addOutcomes, added.rows[0]?.outcome, "ok");
-        if (mapped) return { mapped };
+        const { refused } = addAnswer(added.rows[0]?.outcome);
+        if (refused) return { mapped: refused };
         const added_member = await readMember(client, communityId, userId);
         if (!added_member) throw new Error("Added member is not readable");
         return { member: added_member };
@@ -413,8 +387,8 @@ export function registerManagementRoutes(app: FastifyInstance, guard: MemberGuar
           "SELECT spark.ws_set_community_role($1, $2, $3) AS outcome",
           [communityId, userId, request.body.role],
         );
-        const mapped = mapOutcome(roleOutcomes, changed.rows[0]?.outcome, "ok");
-        if (mapped) return { mapped };
+        const { refused } = roleAnswer(changed.rows[0]?.outcome);
+        if (refused) return { mapped: refused };
         const updated = await readMember(client, communityId, userId);
         return updated ? { member: updated } : { mapped: memberNotFound };
       });
@@ -440,8 +414,8 @@ export function registerManagementRoutes(app: FastifyInstance, guard: MemberGuar
         return removed.rows[0]?.outcome;
       });
       if (reply.sent) return reply;
-      const mapped = mapOutcome(removeOutcomes, outcome, "ok");
-      if (mapped) return problem(request, reply, ...mapped);
+      const { refused } = self ? leaveAnswer(outcome) : removeAnswer(outcome);
+      if (refused) return problem(request, reply, ...refused);
       return reply.code(204).send();
     },
   );

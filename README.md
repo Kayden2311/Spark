@@ -1,15 +1,15 @@
 # Spark
 
-Spark is a lightweight platform for startup communities to discover each other, manage membership, collaborate on Kanban projects, and moderate content. The repository follows a production-ready MVP approach: it keeps the architecture small while retaining clear API contracts, secure defaults, transactional data rules, caching guidance, distributed rate limiting, and an automated quality gate.
+Spark is a lightweight platform for startup communities to discover each other, manage membership, collaborate on Kanban projects, and moderate content. The repository follows a production-ready MVP approach: it keeps the architecture small while retaining clear API contracts, secure defaults, transactional data rules, caching guidance, distributed rate limiting, and a quality gate run with one command.
 
 ## Architecture
 
 Application code is split into two deployable parts under [`Spark_Core`](Spark_Core/):
 
-- `frontend`: Next.js 16, React 19, and TypeScript with UI/UX Pro Max design system (clean light SaaS theme, responsive navigation, production-ready login with OAuth suite, interactive Platform Governance Console at `/admin`, and landing page showcases).
+- `frontend`: Next.js 16, React 19, and TypeScript: the landing page, the member app, and the staff console at `/admin`.
 - `backend`: Fastify and TypeScript as a pragmatic Clean Architecture modular monolith.
 
-PostgreSQL is the source of truth, managed through Drizzle ORM migrations (`0000_product_tables.sql` to `0011_campaign_review_lock.sql`) with row-level security (RLS) enforcement. Authentication uses Argon2id password hashing with SHA-256 bytea opaque session tokens. Redis supports distributed rate limiting and caching.
+PostgreSQL is the source of truth, managed through Drizzle ORM migrations (`Spark_Core/backend/drizzle`) with row-level security (RLS) enforcement. Authentication uses Argon2id password hashing with SHA-256 bytea opaque session tokens. Redis supports distributed rate limiting and caching.
 
 ## Requirements
 
@@ -59,10 +59,13 @@ pnpm check
 pnpm --filter @spark/backend test:database
 ```
 
-The quality gate runs linting, type checking, focused unit tests, database integration tests against real PostgreSQL roles/RLS, and production builds.
+The quality gate runs a documentation check, linting, type checking, focused unit tests, database integration tests against real PostgreSQL roles/RLS, and production builds.
 
 ## Documentation
 
+- [Dictionary: words, rules and where to look](CLAUDE.md) (start here)
+- [Business rules by area](Documents/business/)
+- [API reference](Documents/architecture/api.md)
 - [Product and architecture context](Documents/context.md)
 - [REST and Clean Architecture rules](Documents/architecture/rest-clean-compliance.md)
 - [Database schema design](Documents/architecture/database-schema.md)

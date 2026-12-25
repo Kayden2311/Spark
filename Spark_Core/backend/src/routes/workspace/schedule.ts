@@ -1,10 +1,12 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { PoolClient } from "pg";
 
-import { formatEtag, parseIfMatch } from "../../modules/work/domain/etag.js";
-import { problem } from "../responses.js";
-import { MUTATION_RATE_LIMIT, expectOutcome } from "../session-guard.js";
-import { preconditionFailed, preconditionRequired, type Member, type MemberGuard } from "./guard.js";
+import { formatEtag } from "../../modules/work/domain/etag.js";
+import { answers, type Answers } from "../outcomes.js";
+import { problem, workspaceNotFound, type Mapped } from "../responses.js";
+import { idsIn, nullableString, nullableUuid, uuid } from "../schemas.js";
+import { MUTATION_RATE_LIMIT } from "../session-guard.js";
+import { preconditionFailed, requireVersion, type Member, type MemberGuard } from "./guard.js";
 
 // Workspace schedule (M6): the calendar read (events plus derived deadlines) and the event commands. Writes are the
 // spark.ws_*_event definer functions, which derive the actor from the session, re-check membership and authority and
@@ -52,7 +54,6 @@ interface Deadline {
   milestoneId?: string;
 }
 
-const nullableString = { type: ["string", "null"] } as const;
 const userRef = { type: "object", properties: { id: { type: "string" }, displayName: { type: "string" } } } as const;
 
 const eventResponse = {
@@ -199,13 +200,11 @@ async function readEvent(client: PoolClient, actorId: string, eventId: string): 
 
 // ---------- Request schemas ----------
 
-const uuid = { type: "string", format: "uuid" } as const;
-const nullableUuid = { type: ["string", "null"], format: "uuid" } as const;
 const instant = { type: "string", format: "date-time" } as const;
 const attendeeIds = { type: "array", maxItems: 50, items: uuid } as const;
 
-const workspaceParams = { type: "object", required: ["workspaceId"], properties: { workspaceId: uuid }, additionalProperties: false } as const;
-const eventParams = { type: "object", required: ["eventId"], properties: { eventId: uuid }, additionalProperties: false } as const;
+const workspaceParams = idsIn("workspaceId");
+const eventParams = idsIn("eventId");
 
 // Text limits here only bound the payload; the database trims and enforces the real limits. Fastify's validator strips
 // unknown keys instead of failing (removeAdditional); propertyNames makes them a 400.
@@ -278,24 +277,22 @@ type PatchBody = Partial<Omit<CreateBody, "projectId" | "issueId"> & { projectId
 
 // ---------- Outcomes ----------
 
-type Mapped = readonly [number, string, string, string];
-
 const eventNotFound: Mapped = [404, "Not Found", "event_not_found", "Event does not exist."];
-const workspaceNotFound: Mapped = [404, "Not Found", "workspace_not_found", "Workspace does not exist."];
 const forbidden: Mapped = [403, "Forbidden", "insufficient_role", "Only the organizer, owners and admins can change this event."];
 const cancelled: Mapped = [409, "Conflict", "event_cancelled", "A cancelled event cannot change."];
 
-const updateOutcomes: Record<string, Mapped> = { not_found: eventNotFound, forbidden, cancelled };
-const cancelOutcomes: Record<string, Mapped> = {
+const createAnswer = answers("ws_create_event", ["ok"], { not_found: workspaceNotFound });
+const updateAnswer = answers("ws_update_event", ["ok", "version_mismatch"], { not_found: eventNotFound, forbidden, cancelled });
+const cancelAnswer = answers("ws_cancel_event", ["ok", "version_mismatch"], {
   not_found: eventNotFound,
   forbidden,
   already_cancelled: [409, "Conflict", "event_already_cancelled", "The event is already cancelled."],
-};
-const respondOutcomes: Record<string, Mapped> = {
+});
+const respondAnswer = answers("ws_respond_event", ["ok"], {
   not_found: eventNotFound,
   not_invited: [403, "Forbidden", "not_invited", "You are not invited to this event."],
   cancelled,
-};
+});
 
 /** An instant with an explicit offset, normalized to UTC; undefined for one the calendar rejects (a leap second). */
 function normalizeInstant(value: string): string | undefined {
@@ -305,20 +302,6 @@ function normalizeInstant(value: string): string | undefined {
 
 function invalidInstant(request: FastifyRequest, reply: FastifyReply) {
   return problem(request, reply, 400, "Bad Request", "invalid_input", "Times must be valid ISO 8601 date-times with an offset.");
-}
-
-/** The If-Match version, or undefined after replying 428/400. */
-function requireVersion(request: FastifyRequest, reply: FastifyReply): number | undefined {
-  const expected = parseIfMatch(request.headers["if-match"]);
-  if (expected === null) {
-    void preconditionRequired(request, reply);
-    return undefined;
-  }
-  if (expected === "invalid") {
-    void problem(request, reply, 400, "Bad Request", "invalid_if_match", "If-Match must be a single strong entity tag such as \"v1\".");
-    return undefined;
-  }
-  return expected;
 }
 
 type Written = { mapped: Mapped } | { event: CalendarEvent; stale: boolean };
@@ -476,8 +459,8 @@ function registerEventRoutes(app: FastifyInstance, guard: MemberGuard): void {
           ],
         );
         const row = created.rows[0];
-        if (row?.outcome === "not_found") return { mapped: workspaceNotFound };
-        expectOutcome(row?.outcome, "ok");
+        const answer = createAnswer(row?.outcome);
+        if (answer.refused) return { mapped: answer.refused };
         const event = row?.event_id ? await readEvent(client, member.userId, row.event_id) : null;
         if (!event) throw new Error("Created event is not readable");
         return { event };
@@ -506,7 +489,7 @@ function registerEventRoutes(app: FastifyInstance, guard: MemberGuard): void {
   const versionedCommand = async (
     request: FastifyRequest<{ Params: { eventId: string } }>,
     reply: FastifyReply,
-    outcomes: Record<string, Mapped>,
+    readAnswer: Answers<"ok" | "version_mismatch">,
     command: (client: PoolClient, expected: number, member: Member) => Promise<{ outcome: string } | undefined>,
   ): Promise<Written | undefined> => {
     const member = await guard.authenticate(request, reply);
@@ -514,13 +497,11 @@ function registerEventRoutes(app: FastifyInstance, guard: MemberGuard): void {
     const expected = requireVersion(request, reply);
     if (expected === undefined) return undefined;
     return guard.run(request, reply, member, async (client) => {
-      const row = await command(client, expected, member);
-      const mapped = row ? outcomes[row.outcome] : undefined;
-      if (mapped) return { mapped };
-      expectOutcome(row?.outcome, "ok", "version_mismatch");
+      const answer = readAnswer((await command(client, expected, member))?.outcome);
+      if (answer.refused) return { mapped: answer.refused };
       const event = await readEvent(client, member.userId, request.params.eventId);
-      if (!event || !row) return { mapped: eventNotFound };
-      return { event, stale: row.outcome === "version_mismatch" };
+      if (!event) return { mapped: eventNotFound };
+      return { event, stale: answer.outcome === "version_mismatch" };
     });
   };
 
@@ -536,7 +517,7 @@ function registerEventRoutes(app: FastifyInstance, guard: MemberGuard): void {
         if (normalized === undefined) return invalidInstant(request, reply);
         patch[key] = normalized;
       }
-      const result = await versionedCommand(request, reply, updateOutcomes, async (client, expected) =>
+      const result = await versionedCommand(request, reply, updateAnswer, async (client, expected) =>
         (await client.query<{ outcome: string }>("SELECT outcome FROM spark.ws_update_event($1, $2, $3::jsonb)", [request.params.eventId, expected, JSON.stringify(patch)])).rows[0]);
       return sendEvent(request, reply, result);
     },
@@ -550,7 +531,7 @@ function registerEventRoutes(app: FastifyInstance, guard: MemberGuard): void {
       const body: unknown = request.body;
       const empty = body === undefined || body === null || (typeof body === "object" && !Array.isArray(body) && Object.keys(body).length === 0);
       if (!empty) return problem(request, reply, 400, "Bad Request", "invalid_input", "This command takes no body.");
-      const result = await versionedCommand(request, reply, cancelOutcomes, async (client, expected) =>
+      const result = await versionedCommand(request, reply, cancelAnswer, async (client, expected) =>
         (await client.query<{ outcome: string }>("SELECT outcome FROM spark.ws_cancel_event($1, $2)", [request.params.eventId, expected])).rows[0]);
       return sendEvent(request, reply, result);
     },
@@ -564,10 +545,8 @@ function registerEventRoutes(app: FastifyInstance, guard: MemberGuard): void {
       if (!member) return reply;
       const result = await guard.run(request, reply, member, async (client): Promise<Written> => {
         const answered = await client.query<{ outcome: string }>("SELECT outcome FROM spark.ws_respond_event($1, $2)", [request.params.eventId, request.body.response]);
-        const row = answered.rows[0];
-        const mapped = row ? respondOutcomes[row.outcome] : undefined;
-        if (mapped) return { mapped };
-        expectOutcome(row?.outcome, "ok");
+        const answer = respondAnswer(answered.rows[0]?.outcome);
+        if (answer.refused) return { mapped: answer.refused };
         const event = await readEvent(client, member.userId, request.params.eventId);
         return event ? { event, stale: false } : { mapped: eventNotFound };
       });

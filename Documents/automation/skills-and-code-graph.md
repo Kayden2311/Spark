@@ -1,5 +1,7 @@
 # Skills and code graphs
 
+Everything named here (`.agents/`, `.claude/`, `skills-lock.json`, `installed-skills.json`, `AGENTS.md`) is ignored by git. It exists only on the computer of whoever installed it, and a fresh clone does not have it. The shared entry point for people and agents is [CLAUDE.md](../../CLAUDE.md).
+
 Backend and workflow skills live in `.agents/skills` and are recorded with file hashes in `installed-skills.json`. UI and design skills (`ui-ux-pro-max`, `design`, `brand`, `design-system`, `ui-styling`, `banner-design`, `slides`, `ponytail*`) are also in `.agents/skills`, and `.claude/skills` holds frontend taste skills; these are tracked in the root `skills-lock.json`, not in `installed-skills.json`. Use only the skill relevant to the current task:
 
 - PostgreSQL guidance for schemas, migrations, RLS, queries, and database performance.

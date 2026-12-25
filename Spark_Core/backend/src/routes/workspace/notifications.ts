@@ -1,8 +1,10 @@
 import type { FastifyInstance } from "fastify";
 
+import { answers } from "../outcomes.js";
 import { DEFAULT_PAGE_SIZE, encodeCursor } from "../pagination.js";
 import { problem } from "../responses.js";
-import { MUTATION_RATE_LIMIT, expectOutcome, pageQueryProperties, readCursor } from "../session-guard.js";
+import { idsIn, nullableString } from "../schemas.js";
+import { MUTATION_RATE_LIMIT, pageQueryProperties, readCursor } from "../session-guard.js";
 import type { MemberGuard } from "./guard.js";
 
 // Notification inbox and email preferences (M7). Notifications belong to the signed-in user across all of their
@@ -17,9 +19,6 @@ import type { MemberGuard } from "./guard.js";
 // A cheap, idempotent call a client makes per row or per badge refresh.
 const FREQUENT_RATE_LIMIT = { rateLimit: { max: 120, timeWindow: 60 * 1000 } } as const;
 const PEEK_LIMIT = 100;
-
-const nullableString = { type: ["string", "null"] } as const;
-const uuid = { type: "string", format: "uuid" } as const;
 
 const notificationResponse = {
   type: "object",
@@ -58,7 +57,7 @@ const listQuery = {
   additionalProperties: false,
 } as const;
 
-const notificationParams = { type: "object", required: ["notificationId"], properties: { notificationId: uuid }, additionalProperties: false } as const;
+const notificationParams = idsIn("notificationId");
 
 const markOneBody = {
   type: "object",
@@ -155,6 +154,11 @@ function acceptableInstant(value: string): boolean {
   return !offset || Number(offset[2]) < 16;
 }
 
+const markAnswer = answers("ws_mark_notification_read", ["ok"], {
+  not_found: [404, "Not Found", "notification_not_found", "Notification does not exist."],
+});
+const preferencesAnswer = answers("ws_set_notification_preferences", ["ok"], {});
+
 export function registerNotificationRoutes(app: FastifyInstance, guard: MemberGuard): void {
   registerInboxRoutes(app, guard);
   registerPreferenceRoutes(app, guard);
@@ -208,13 +212,12 @@ function registerInboxRoutes(app: FastifyInstance, guard: MemberGuard): void {
     async (request, reply) => {
       const member = await guard.authenticate(request, reply);
       if (!member) return reply;
-      const outcome = await guard.run(request, reply, member, async (client) => {
+      const answer = await guard.run(request, reply, member, async (client) => {
         const marked = await client.query<{ outcome: string }>("SELECT outcome FROM spark.ws_mark_notification_read($1::uuid)", [request.params.notificationId]);
-        expectOutcome(marked.rows[0]?.outcome, "ok", "not_found");
-        return marked.rows[0]?.outcome;
+        return markAnswer(marked.rows[0]?.outcome);
       });
-      if (reply.sent || !outcome) return reply;
-      if (outcome === "not_found") return problem(request, reply, 404, "Not Found", "notification_not_found", "Notification does not exist.");
+      if (reply.sent || !answer) return reply;
+      if (answer.refused) return problem(request, reply, ...answer.refused);
       return reply.code(204).send();
     },
   );
@@ -265,7 +268,7 @@ function registerPreferenceRoutes(app: FastifyInstance, guard: MemberGuard): voi
         const stored = await client.query<{ outcome: string }>("SELECT outcome FROM spark.ws_set_notification_preferences($1, $2, $3, $4)", [
           email.taskAssigned, email.dueReminders, email.weeklyDigest, timezone,
         ]);
-        expectOutcome(stored.rows[0]?.outcome, "ok");
+        preferencesAnswer(stored.rows[0]?.outcome);
         return (await client.query<PreferencesRow>(READ_SQL)).rows[0];
       });
       if (reply.sent) return reply;

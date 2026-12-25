@@ -15,10 +15,10 @@ A missing command, unavailable dependency, zero-test suite where tests are requi
 3. **Merge:** merge only the tested commit after all blocking findings and required checks are resolved.
 4. **Release:** build once from trusted main, promote the same artifact, run migrations separately, and smoke-test.
 
-The current `.github/workflows/ci.yml` implements the repository quality gate. Remote CODEOWNERS, rulesets, review gates, release workflows, environments, and scheduled maintenance are proposals until configured and verified on GitHub.
+No workflow is committed: `.github/` is ignored by git and GitHub runs nothing for this repository, so the checks run only when someone runs `pnpm check`. A CI workflow, remote CODEOWNERS, rulesets, review gates, release workflows, environments, and scheduled maintenance are proposals until configured and verified on GitHub.
 
 ## Security
 
 Pull-request code is untrusted. Use read-only tokens, isolated runners, commit-SHA-pinned actions, digest-pinned service images, structured inputs, and no production credentials. Never execute pull-request code in a privileged `pull_request_target` job. Store the tested SHA, tool versions, results, and sanitized failure artifacts.
 
-See [testing](testing.md), [code review](code-review.md), [independent review](independent-review.md), and [merging](merging.md).
+See [designing a change](design.md), [testing](testing.md), [code review](code-review.md), [independent review](independent-review.md), and [merging](merging.md).

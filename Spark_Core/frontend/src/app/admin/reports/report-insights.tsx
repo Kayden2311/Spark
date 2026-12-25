@@ -15,7 +15,6 @@ export const REPORT_BACKLOG_TARGET = 10;
 
 const hours = (value: number) => `${value.toFixed(1)} h`;
 
-type Rows = Array<Record<string, unknown>>;
 
 /**
  * The report stats read has no earlier period to compare with, so the cards carry no change chips; each
@@ -95,7 +94,7 @@ export function ReportInsights({ stats, days }: { stats: Read<ReportStats>; days
             table={{ columns: ["Day", "Opened", "Closed", "Open at day end"], rows: series.map((point) => [shortDate(point.day), point.opened, point.closed, point.backlog]) }}
             title="Opened vs closed"
           >
-            <TrendChart data={series as unknown as Rows} height={200} kind="bar" series={[{ key: "opened", ...SERIES.reportsOpened }, { key: "closed", ...SERIES.reportsClosed }]} />
+            <TrendChart data={series} height={200} kind="bar" series={[{ key: "opened", ...SERIES.reportsOpened }, { key: "closed", ...SERIES.reportsClosed }]} />
           </ChartCard>
         </Tile>
         <Tile span={6}>

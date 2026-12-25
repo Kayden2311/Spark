@@ -91,4 +91,4 @@ pnpm check
 pnpm --filter @spark/backend test:database
 ```
  
-This command runs the checks implemented by the current MVP: lint, type checking, focused unit tests, PostgreSQL RLS / role database tests, and production builds.
+These commands run every check there is: the documentation check, lint, type checking, focused unit tests, PostgreSQL RLS / role database tests, and production builds.

@@ -1,17 +1,17 @@
 "use client";
 
 import { ChartCard, ChartLegend, TrendChart, VIZ, formatCount, shortDate, type ChartSeries } from "../../../../../_ui/viz";
-import { markerLabel, type FlowInsights } from "../../../../_lib/insights";
+import { markerLabel, type FlowDay, type FlowInsights } from "../../../../_lib/insights";
 import type { InsightQuery } from "../../../../_components/insights/shared";
 
 /** Work items by status category, done at the bottom as a cumulative flow diagram reads. */
-const CFD_SERIES: ChartSeries[] = [
+const CFD_SERIES: Array<ChartSeries<keyof FlowDay>> = [
   { key: "done", label: "Done", color: VIZ.aqua },
   { key: "inProgress", label: "In progress", color: VIZ.blue },
   { key: "todo", label: "To do", color: VIZ.yellow },
   { key: "backlog", label: "Backlog", color: VIZ.violet },
 ];
-const THROUGHPUT_SERIES: ChartSeries[] = [{ key: "completed", label: "Completed", color: VIZ.aqua }];
+const THROUGHPUT_SERIES: Array<ChartSeries<keyof FlowDay>> = [{ key: "completed", label: "Completed", color: VIZ.aqua }];
 
 /** The cumulative flow and the daily throughput, both with the methodology switches in the range. */
 export function FlowCards({ flow, days }: { flow: InsightQuery<FlowInsights>; days: number }) {
@@ -39,7 +39,7 @@ export function FlowCards({ flow, days }: { flow: InsightQuery<FlowInsights>; da
         }}
         title="Cumulative flow"
       >
-        <TrendChart data={rows as unknown as Array<Record<string, unknown>>} markers={markers} series={CFD_SERIES} stacked />
+        <TrendChart data={rows} markers={markers} series={CFD_SERIES} stacked />
       </ChartCard>
       <ChartCard
         className="wsInsightsWide"
@@ -54,7 +54,7 @@ export function FlowCards({ flow, days }: { flow: InsightQuery<FlowInsights>; da
         table={{ columns: ["Day", "Completed", "Points"], rows: rows.map((row) => [shortDate(row.day), formatCount(row.completed), formatCount(row.completedPoints)]) }}
         title="Throughput"
       >
-        <TrendChart data={rows as unknown as Array<Record<string, unknown>>} height={220} kind="bar" markers={markers} series={THROUGHPUT_SERIES} />
+        <TrendChart data={rows} height={220} kind="bar" markers={markers} series={THROUGHPUT_SERIES} />
       </ChartCard>
     </>
   );

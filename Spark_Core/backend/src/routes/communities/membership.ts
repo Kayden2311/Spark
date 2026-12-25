@@ -1,29 +1,23 @@
 import type { FastifyInstance } from "fastify";
 import type { PoolClient } from "pg";
 
-import { problem } from "../responses.js";
+import { answers } from "../outcomes.js";
+import { communityNotFound, problem, type Mapped } from "../responses.js";
+import { idsIn, noQuery, nullableString } from "../schemas.js";
 import { MUTATION_RATE_LIMIT } from "../session-guard.js";
 import type { MemberGuard } from "../workspace/guard.js";
-import { communityNotFound, communityParams, mapOutcome, noQuery, runCommunity, type Mapped } from "./access.js";
-import { NO_NUL } from "./discovery.js";
+import { communityParams, runCommunity } from "./access.js";
 
 // Join, request and withdraw: 20 per 10 minutes per client.
 const MEMBERSHIP_RATE_LIMIT = { rateLimit: { max: 20, timeWindow: 10 * 60 * 1000 } } as const;
 
-const nullableString = { type: ["string", "null"] } as const;
-
-const requestParams = {
-  type: "object",
-  required: ["requestId"],
-  properties: { requestId: { type: "string", format: "uuid" } },
-  additionalProperties: false,
-} as const;
+const requestParams = idsIn("requestId");
 
 // Fastify's validator strips unknown keys instead of failing; propertyNames makes them a 400.
 const requestBody = {
   type: ["object", "null"],
   propertyNames: { enum: ["message"] },
-  properties: { message: { type: ["string", "null"], maxLength: 500, pattern: NO_NUL } },
+  properties: { message: { type: ["string", "null"], maxLength: 500 } },
   additionalProperties: false,
 } as const;
 
@@ -71,32 +65,33 @@ const frozen: Mapped = [409, "Conflict", "community_frozen", "This community is 
 const suspended: Mapped = [403, "Forbidden", "membership_suspended", "Your membership in this community is suspended."];
 const requestNotFound: Mapped = [404, "Not Found", "request_not_found", "Join request not found."];
 
-const joinOutcomes: Record<string, Mapped> = {
+const joinAnswer = answers("ws_join_community", ["joined", "already_member"], {
   not_found: communityNotFound,
   request_required: [409, "Conflict", "request_required", "This community is private; request access instead."],
   community_frozen: frozen,
   membership_suspended: suspended,
-};
+});
 
-const requestOutcomes: Record<string, Mapped> = {
+// "request_cooldown" goes on: its answer carries the time the caller may ask again.
+const requestAnswer = answers("ws_request_community_membership", ["requested", "already_pending", "request_cooldown"], {
   not_found: communityNotFound,
   join_instead: [409, "Conflict", "join_instead", "This community is public; join it directly."],
   already_member: [409, "Conflict", "already_member", "You are already a member of this community."],
   community_frozen: frozen,
   membership_suspended: suspended,
-};
+});
 
-const withdrawOutcomes: Record<string, Mapped> = {
+const withdrawAnswer = answers("ws_withdraw_community_request", ["ok"], {
   not_found: requestNotFound,
   not_pending: [409, "Conflict", "not_pending", "This request is no longer pending."],
-};
+});
 
-const decisionOutcomes: Record<string, Mapped> = {
+const decisionAnswer = answers("ws_decide_community_request", ["approved", "rejected"], {
   not_found: requestNotFound,
   forbidden: [403, "Forbidden", "insufficient_role", "Only community managers can decide join requests."],
   already_decided: [409, "Conflict", "already_decided", "This request was already decided."],
   community_frozen: frozen,
-};
+});
 
 // ---------- Reads ----------
 
@@ -136,10 +131,10 @@ export function registerMembershipRoutes(app: FastifyInstance, guard: MemberGuar
       const outcome = await runCommunity(guard, request, reply, member, async (client) =>
         (await client.query<{ outcome: string }>("SELECT outcome FROM spark.ws_join_community($1)", [request.params.communityId])).rows[0]?.outcome);
       if (reply.sent) return reply;
-      const mapped = mapOutcome(joinOutcomes, outcome, "joined", "already_member");
-      if (mapped) return problem(request, reply, ...mapped);
+      const answer = joinAnswer(outcome);
+      if (answer.refused) return problem(request, reply, ...answer.refused);
       // A repeated join (double click) answers the same state instead of an error.
-      return { status: "member", alreadyMember: outcome === "already_member" };
+      return { status: "member", alreadyMember: answer.outcome === "already_member" };
     },
   );
 
@@ -156,11 +151,11 @@ export function registerMembershipRoutes(app: FastifyInstance, guard: MemberGuar
           [request.params.communityId, message],
         );
         const row = asked.rows[0];
-        if (row?.outcome === "request_cooldown") return { cooldown: row.retry_after };
-        const mapped = mapOutcome(requestOutcomes, row?.outcome, "requested", "already_pending");
-        if (mapped) return { mapped };
+        const answer = requestAnswer(row?.outcome);
+        if (answer.refused) return { mapped: answer.refused };
+        if (answer.outcome === "request_cooldown") return { cooldown: row?.retry_after ?? null };
         if (!row?.request_id) throw new Error("Join request outcome without a request id");
-        return { created: row.outcome === "requested", joinRequest: await readOwnRequest(client, row.request_id) };
+        return { created: answer.outcome === "requested", joinRequest: await readOwnRequest(client, row.request_id) };
       });
       if (reply.sent || !result) return reply;
       if ("cooldown" in result) {
@@ -215,8 +210,8 @@ export function registerMembershipRoutes(app: FastifyInstance, guard: MemberGuar
       const outcome = await runCommunity(guard, request, reply, member, async (client) =>
         (await client.query<{ outcome: string }>("SELECT spark.ws_withdraw_community_request($1) AS outcome", [request.params.requestId])).rows[0]?.outcome);
       if (reply.sent) return reply;
-      const mapped = mapOutcome(withdrawOutcomes, outcome, "ok");
-      if (mapped) return problem(request, reply, ...mapped);
+      const { refused } = withdrawAnswer(outcome);
+      if (refused) return problem(request, reply, ...refused);
       return reply.code(204).send();
     },
   );
@@ -233,9 +228,9 @@ export function registerMembershipRoutes(app: FastifyInstance, guard: MemberGuar
           [request.params.requestId, request.body.decision],
         )).rows[0]?.outcome);
       if (reply.sent) return reply;
-      const mapped = mapOutcome(decisionOutcomes, outcome, "approved", "rejected");
-      if (mapped) return problem(request, reply, ...mapped);
-      return { status: outcome };
+      const answer = decisionAnswer(outcome);
+      if (answer.refused) return problem(request, reply, ...answer.refused);
+      return { status: answer.outcome };
     },
   );
 }

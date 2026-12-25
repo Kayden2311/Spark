@@ -2,6 +2,14 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 
 import { SESSION_COOKIE } from "../infrastructure/database/session.js";
 
+/** [status, title, code, detail] for problem(). */
+export type Mapped = readonly [status: number, title: string, code: string, detail: string];
+
+export const workspaceNotFound: Mapped = [404, "Not Found", "workspace_not_found", "Workspace does not exist."];
+export const projectNotFound: Mapped = [404, "Not Found", "project_not_found", "Project does not exist."];
+export const sprintNotFound: Mapped = [404, "Not Found", "sprint_not_found", "Sprint does not exist."];
+export const communityNotFound: Mapped = [404, "Not Found", "community_not_found", "Community not found."];
+
 export function problem(request: FastifyRequest, reply: FastifyReply, status: number, title: string, code: string, detail: string) {
   return reply.code(status).type("application/problem+json").send({
     type: "about:blank",

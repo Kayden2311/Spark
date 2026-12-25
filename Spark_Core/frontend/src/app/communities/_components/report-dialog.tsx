@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useDialog } from "../../_ui/dialog";
 import { contentApi, contentErrorMessage, REPORT_DETAILS_MAX, type ContentKind, type ReportReason } from "../_lib/content-api";
-import { trapDialogKeys, useDialogFocus } from "./dialog-shell";
 
 export const REPORT_THANKS = "Thanks — moderators will review this.";
 
@@ -39,7 +39,7 @@ export function ReportDialog({ kind, id, onClose, onReported, fallbackFocus }: R
   const detailsId = useId();
   const hintPrefix = useId();
   // Focus starts on the first reason; the confirmation moves it to Close.
-  useDialogFocus(first, fallbackFocus);
+  const dialog = useDialog({ onClose, busy, initialFocus: first, fallbackFocus });
 
   // The form is replaced by the confirmation: keep focus inside the dialog, on Close.
   useEffect(() => {
@@ -71,8 +71,8 @@ export function ReportDialog({ kind, id, onClose, onReported, fallbackFocus }: R
   };
 
   return (
-    <div className="circleDialogBackdrop" onKeyDown={(event) => trapDialogKeys(event, busy, onClose)}>
-      <div aria-labelledby={titleId} aria-modal="true" className="circleDialog circleDialogWide" role="dialog">
+    <div className="circleDialogBackdrop">
+      <div {...dialog} aria-labelledby={titleId} className="circleDialog circleDialogWide">
         {sent ? (
           <>
             <h2 className="circleDialogTitle" id={titleId}>

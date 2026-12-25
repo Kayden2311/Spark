@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 
+import { useDialog } from "../../_ui/dialog";
 import { messageOf } from "../_lib/api";
 import { CloseIcon } from "./icons";
 
@@ -19,11 +20,9 @@ export interface ReasonRequest {
   onConfirm: (reason: string) => Promise<void>;
 }
 
-const FOCUSABLE = 'button:not([disabled]), textarea:not([disabled]), input:not([disabled]), [href], [tabindex]:not([tabindex="-1"])';
-
 /**
  * Confirmation dialog for every governance action. A reason is required because the platform audit
- * log records it with the change (US-G3). Focus is trapped inside and returns to the trigger on close.
+ * log records it with the change (US-G3).
  */
 export function ReasonDialog({ request, onClose }: { request: ReasonRequest | null; onClose: () => void }) {
   if (!request) return null;
@@ -35,47 +34,16 @@ function ReasonDialogPanel({ request, onClose }: { request: ReasonRequest; onClo
   const [touched, setTouched] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const panel = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const titleId = useId();
   const descriptionId = useId();
   const hintId = useId();
   const trimmed = reason.trim();
   const invalid = trimmed.length < REASON_MIN;
-
-  useEffect(() => {
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    field.current?.focus();
-    const { overflow } = document.body.style;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = overflow;
-      opener?.focus();
-    };
-  }, []);
+  const dialog = useDialog({ onClose, busy: submitting, initialFocus: field });
 
   const close = () => {
     if (!submitting) onClose();
-  };
-
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === "Escape") {
-      event.stopPropagation();
-      close();
-      return;
-    }
-    if (event.key !== "Tab" || !panel.current) return;
-    const focusable = [...panel.current.querySelectorAll<HTMLElement>(FOCUSABLE)];
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
-    if (!first || !last) return;
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
   };
 
   const submit = async (event: FormEvent) => {
@@ -95,7 +63,7 @@ function ReasonDialogPanel({ request, onClose }: { request: ReasonRequest; onClo
 
   return (
     <div className="admOverlay" onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}>
-      <div aria-describedby={descriptionId} aria-labelledby={titleId} aria-modal="true" className="admDialog" onKeyDown={onKeyDown} ref={panel} role="dialog">
+      <div {...dialog} aria-describedby={descriptionId} aria-labelledby={titleId} className="admDialog">
         <form noValidate onSubmit={submit}>
           <div className="admDialogHeader">
             <h2 id={titleId}>{request.title}</h2>

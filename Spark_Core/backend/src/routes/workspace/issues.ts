@@ -1,12 +1,14 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { PoolClient } from "pg";
 
-import { formatEtag, parseIfMatch } from "../../modules/work/domain/etag.js";
+import { formatEtag } from "../../modules/work/domain/etag.js";
 import { parseIdempotencyKey, requestHash } from "../../modules/work/domain/idempotency.js";
+import { answers } from "../outcomes.js";
 import { pageSize, toPage } from "../pagination.js";
-import { problem } from "../responses.js";
-import { MUTATION_RATE_LIMIT, expectOutcome, pageQueryProperties, readCursor } from "../session-guard.js";
-import { preconditionFailed, preconditionRequired, type MemberGuard } from "./guard.js";
+import { problem, projectNotFound, type Mapped } from "../responses.js";
+import { idsIn, nullableDate, nullableString, nullableUuid, uuid } from "../schemas.js";
+import { MUTATION_RATE_LIMIT, pageQueryProperties, readCursor } from "../session-guard.js";
+import { preconditionFailed, requireVersion, type MemberGuard } from "./guard.js";
 
 const ISSUE_TYPES = ["task", "bug", "story"] as const;
 const PRIORITIES = ["lowest", "low", "medium", "high", "highest"] as const;
@@ -45,8 +47,6 @@ export interface IssueDetail extends IssueCard {
   updatedAt: string;
   archivedAt: string | null;
 }
-
-const nullableString = { type: ["string", "null"] } as const;
 
 const cardProperties = {
   id: { type: "string" },
@@ -263,12 +263,8 @@ async function updateTargetStatus(client: PoolClient, issueId: string, statusId:
 
 // ---------- Request schemas ----------
 
-const uuid = { type: "string", format: "uuid" } as const;
-const nullableUuid = { type: ["string", "null"], format: "uuid" } as const;
-const nullableDate = { type: ["string", "null"], format: "date" } as const;
-
-const projectParams = { type: "object", required: ["projectId"], properties: { projectId: uuid }, additionalProperties: false } as const;
-const issueParams = { type: "object", required: ["issueId"], properties: { issueId: uuid }, additionalProperties: false } as const;
+const projectParams = idsIn("projectId");
+const issueParams = idsIn("issueId");
 
 // Text limits here only bound the payload; the database trims and enforces the real limits (title 1-200).
 const fieldSchemas = {
@@ -338,25 +334,22 @@ interface ListQuery { status?: string; assignee?: string; q?: string; archived: 
 
 // ---------- Outcomes ----------
 
-type Mapped = [number, string, string, string];
-
-const projectNotFound: Mapped = [404, "Not Found", "project_not_found", "Project does not exist."];
 const issueNotFound: Mapped = [404, "Not Found", "issue_not_found", "Issue does not exist."];
 const invalidAssignee: Mapped = [422, "Unprocessable Content", "invalid_assignee", "The assignee must be an active member of the workspace."];
 
-// Outcome -> [status, title, code, detail]; an outcome missing from the table must be allowed explicitly or the route throws.
-const createOutcomes: Record<string, Mapped> = {
+// "wip_limit_reached" goes on: its detail names the column and the limit.
+const createAnswer = answers("ws_create_issue", ["ok", "replayed", "wip_limit_reached"], {
   not_found: projectNotFound,
   no_board: [409, "Conflict", "project_has_no_board", "This project has no board to add issues to."],
   invalid_assignee: invalidAssignee,
   too_many_issues: [409, "Conflict", "too_many_issues", "This project already has the maximum number of open issues."],
   idempotency_conflict: [409, "Conflict", "idempotency_key_reused", "This Idempotency-Key was already used for a different request."],
-};
+});
 
-const updateOutcomes: Record<string, Mapped> = {
+const updateAnswer = answers("ws_update_issue", ["ok", "version_mismatch", "wip_limit_reached"], {
   not_found: issueNotFound,
   invalid_assignee: invalidAssignee,
-};
+});
 
 function wipLimitReached(request: FastifyRequest, reply: FastifyReply, detail: string) {
   return problem(request, reply, 409, "Conflict", "wip_limit_reached", detail);
@@ -478,13 +471,12 @@ export function registerIssueRoutes(app: FastifyInstance, guard: MemberGuard): v
           ],
         );
         const row = created.rows[0];
-        const mapped = row ? createOutcomes[row.outcome] : undefined;
-        if (mapped) return { kind: "mapped" as const, mapped };
-        if (row?.outcome === "wip_limit_reached") return { kind: "wip" as const, detail: wipDetail(await createTargetStatus(client, projectId, body.statusId ?? null)) };
-        expectOutcome(row?.outcome, "ok", "replayed");
+        const answer = createAnswer(row?.outcome);
+        if (answer.refused) return { kind: "mapped" as const, mapped: answer.refused };
+        if (answer.outcome === "wip_limit_reached") return { kind: "wip" as const, detail: wipDetail(await createTargetStatus(client, projectId, body.statusId ?? null)) };
         const issue = row?.issue_id ? await readIssueDetail(client, row.issue_id) : null;
         if (!issue) throw new Error("Created issue is not readable");
-        return { kind: "issue" as const, issue, replayed: row?.outcome === "replayed" };
+        return { kind: "issue" as const, issue, replayed: answer.outcome === "replayed" };
       });
       if (reply.sent || !result) return reply;
       if (result.kind === "mapped") return problem(request, reply, ...result.mapped);
@@ -514,9 +506,8 @@ export function registerIssueRoutes(app: FastifyInstance, guard: MemberGuard): v
     async (request, reply) => {
       const member = await guard.authenticate(request, reply);
       if (!member) return reply;
-      const expected = parseIfMatch(request.headers["if-match"]);
-      if (expected === null) return preconditionRequired(request, reply);
-      if (expected === "invalid") return problem(request, reply, 400, "Bad Request", "invalid_if_match", "If-Match must be a single strong entity tag such as \"v1\".");
+      const expected = requireVersion(request, reply);
+      if (expected === undefined) return reply;
       const { issueId } = request.params;
 
       const result = await guard.run(request, reply, member, async (client) => {
@@ -524,14 +515,12 @@ export function registerIssueRoutes(app: FastifyInstance, guard: MemberGuard): v
           "SELECT outcome, issue_version FROM spark.ws_update_issue($1, $2, $3)",
           [issueId, expected, JSON.stringify(request.body)],
         );
-        const outcome = updated.rows[0]?.outcome;
-        const mapped = outcome ? updateOutcomes[outcome] : undefined;
-        if (mapped) return { kind: "mapped" as const, mapped };
-        if (outcome === "wip_limit_reached") return { kind: "wip" as const, detail: wipDetail(await updateTargetStatus(client, issueId, request.body.statusId ?? null)) };
-        expectOutcome(outcome, "ok", "version_mismatch");
+        const answer = updateAnswer(updated.rows[0]?.outcome);
+        if (answer.refused) return { kind: "mapped" as const, mapped: answer.refused };
+        if (answer.outcome === "wip_limit_reached") return { kind: "wip" as const, detail: wipDetail(await updateTargetStatus(client, issueId, request.body.statusId ?? null)) };
         const issue = await readIssueDetail(client, issueId);
         if (!issue) return { kind: "mapped" as const, mapped: issueNotFound };
-        return { kind: "issue" as const, issue, stale: outcome === "version_mismatch" };
+        return { kind: "issue" as const, issue, stale: answer.outcome === "version_mismatch" };
       });
       if (reply.sent || !result) return reply;
       if (result.kind === "mapped") return problem(request, reply, ...result.mapped);

@@ -1,9 +1,9 @@
 import type { FastifyInstance } from "fastify";
 
 import { pageSize, toPage } from "../pagination.js";
+import { count } from "../schemas.js";
 import { ADMINS, pageQueryProperties, readCursor, type StaffGuard } from "./guard.js";
 
-const count = { type: "integer", minimum: 0 } as const;
 const money = { type: "integer" } as const;
 const SUBSCRIPTION_STATUSES = ["incomplete", "trialing", "active", "past_due", "paused", "cancelled", "expired"] as const;
 const INVOICE_STATUSES = ["draft", "open", "paid", "void", "uncollectible"] as const;
