@@ -54,9 +54,9 @@ Role hierarchy notes: a Community Member and a Workspace Member are Users with e
 | --- | --- | --- | --- | --- |
 | UC-01 | Search communities | Visitor | US-B1, US-B2 | Implemented (`GET /api/v1/communities`, `/communities`) |
 | UC-02 | View community | Visitor | US-B3 | Implemented (`GET /api/v1/communities/{slug}`, `/communities/[slug]`) |
-| UC-03 | Sign up | Visitor | US-A4 | Implemented without email verification (`/signup`) |
-| UC-04 | Sign in | Visitor | US-A1, US-A2 | Implemented (password), Mockup (OAuth) |
-| UC-05 | Recover password | Visitor | US-A5 | Planned |
+| UC-03 | Sign up | Visitor | US-A4 | Implemented (`/signup`, `/verify-email`) |
+| UC-04 | Sign in | Visitor | US-A1, US-A2 | Implemented (`/login`; Google and GitHub where the server enables them) |
+| UC-05 | Recover password | Visitor | US-A5 | Implemented (`/forgot-password`, `/reset-password`) |
 | UC-06 | Sign out and view session | User | US-A3 | Implemented |
 | UC-07 | Request membership | User | US-C1, US-C3 | Implemented (`POST /api/v1/communities/{communityId}/requests`, `/communities/[slug]/request`) |
 | UC-08 | Create workspace | User | US-E1 | Implemented (`/onboarding`) |
@@ -139,7 +139,7 @@ Common rule for every authenticated use case: the session is validated first; au
 - **Alternative flows**:
   - A1: Email verification is required. The system sends a single-use expiring link and the account stays restricted until verified.
 - **Failure flows**:
-  - F1: Email already registered. The response does not disclose existence. Not built: until email verification exists, the code answers `409 email_already_exists`; see [accounts](../business/accounts.md#approved-not-built).
+  - F1: Email already registered. The response does not disclose existence. Not built: the code answers `409 email_already_exists`; see [accounts](../business/accounts.md#approved-not-built).
   - F2: Weak password or invalid email. The system returns a validation error.
   - F3: Rate limit exceeded. The system returns `429` with `Retry-After`.
 - **Postconditions**: One user row exists per unique email, even after retries.

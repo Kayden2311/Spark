@@ -48,5 +48,5 @@ The inbox at `/notifications` is always on. Emails are a choice, except invitati
 
 ## Not built
 
-- Unsubscribe links and bounce handling. Emails also go to unverified addresses (see [accounts.md](accounts.md)).
+- Unsubscribe links and bounce handling.
 - `email_deliveries` rows are never deleted. A retention period is needed before production.

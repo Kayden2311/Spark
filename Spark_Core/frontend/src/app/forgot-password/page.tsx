@@ -3,19 +3,36 @@
 import Link from "next/link";
 import { useState } from "react";
 
+import { AccountError, accountApi, waitPhrase } from "../_lib/account";
+
+const FORGOT_NEUTRAL = "If an account exists for that email, we sent a reset link.";
+
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
   const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const handleSubmit = (event: React.FormEvent) => {
+  const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!/^\S+@\S+\.\S+$/.test(email.trim())) {
+    if (submitting) return;
+    const address = email.trim();
+    if (!/^\S+@\S+\.\S+$/.test(address)) {
       setError("Enter a valid email address.");
       return;
     }
     setError(null);
-    setSubmitted(true);
+    setSubmitting(true);
+    try {
+      // Always 202 with the same body, whether or not an account exists.
+      await accountApi("/password/forgot", { body: { email: address } });
+      setSubmitted(true);
+    } catch (failure) {
+      if (failure instanceof AccountError && failure.status === 429) setError(`Too many requests. Try again in ${waitPhrase(failure.retryAfter)}.`);
+      else setError(failure instanceof Error ? failure.message : "Something went wrong. Try again.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -23,9 +40,7 @@ export default function ForgotPasswordPage() {
       <div className="authCardWrapper">
         <h1 className="authHeading">Reset your password</h1>
         {submitted ? (
-          <p className="authSubheading" role="status">
-            If an account exists for that email, a reset link will be sent. Preview only: no email is sent yet.
-          </p>
+          <p className="authSubheading" role="status">{FORGOT_NEUTRAL}</p>
         ) : (
           <>
             <p className="authSubheading">Enter your account email to request a reset link.</p>
@@ -34,7 +49,7 @@ export default function ForgotPasswordPage() {
                 <span>{error}</span>
               </div>
             )}
-            <form onSubmit={handleSubmit} className="authForm" noValidate>
+            <form onSubmit={(event) => void handleSubmit(event)} className="authForm" noValidate>
               <div className="authField">
                 <label htmlFor="reset-email" className="authLabel">Email</label>
                 <input
@@ -46,7 +61,7 @@ export default function ForgotPasswordPage() {
                   onChange={(event) => setEmail(event.target.value)}
                 />
               </div>
-              <button type="submit" className="authSubmitBtn">Send reset link</button>
+              <button type="submit" className="authSubmitBtn" disabled={submitting}>{submitting ? "Sending…" : "Send reset link"}</button>
             </form>
           </>
         )}

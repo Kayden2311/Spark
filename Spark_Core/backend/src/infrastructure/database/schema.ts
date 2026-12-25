@@ -45,10 +45,14 @@ export const sessions = spark.table("sessions", {
   ...mutable(), userId: ref("user_id").notNull(), tokenHash: bytea("token_hash").notNull(), authenticatedIdentityId: ref("authenticated_identity_id"),
   authMethod: state("auth_method", ["password", "oauth"]).notNull(), lastSeenAt: instant("last_seen_at").notNull().defaultNow(),
   expiresAt: instant("expires_at").notNull(), revokedAt: instant("revoked_at"), rotatedFromId: ref("rotated_from_id"),
+  userAgent: text("user_agent"),
 }).enableRLS();
 export const accountTokens = spark.table("account_tokens", {
   ...mutable(), userId: ref("user_id").notNull(), userEmailId: ref("user_email_id"), purpose: state("purpose", ["verify_email", "reset_password"]).notNull(),
   tokenHash: bytea("token_hash").notNull(), expiresAt: instant("expires_at").notNull(), consumedAt: instant("consumed_at"),
+  deliveryStatus: state("delivery_status", ["pending", "sent", "failed", "skipped"]).notNull().default("pending"),
+  deliveryAttempts: integer("delivery_attempts").notNull().default(0), availableAt: instant("available_at").notNull().defaultNow(),
+  lockedUntil: instant("locked_until"), lockToken: uuid("lock_token"), lastErrorCode: text("last_error_code"),
 }).enableRLS();
 export const workspaces = spark.table("workspaces", {
   ...mutable(), slug: text("slug").notNull(), name: text("name").notNull(), status: state("status", ["active", "archived"]).notNull().default("active"),

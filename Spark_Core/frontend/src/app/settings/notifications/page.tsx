@@ -13,6 +13,7 @@ import {
 } from "../../_lib/preferences";
 import { ApiError, SESSION_EXPIRED_EVENT, messageOf } from "../../w/_lib/api";
 import { viewerZone, zoneChoices } from "../../w/_lib/schedule";
+import { SettingsNav } from "../_components/settings-nav";
 
 const SWITCHES: Array<[keyof EmailPreferences, string]> = [
   ["taskAssigned", "Task assigned to me"],
@@ -129,6 +130,7 @@ function Settings() {
   return (
     <>
       <PageTitle eyebrow="Settings" title="Email notifications" />
+      <SettingsNav current="Notifications" />
       {load.status === "loading" && (
         <div aria-busy="true" className="notificationLoading" role="status">
           <span className="wsSrOnly">Loading settings…</span>

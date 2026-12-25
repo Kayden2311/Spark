@@ -295,6 +295,27 @@
       "when": 1793161200000,
       "tag": "0041_own_content_moderation",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1793247600000,
+      "tag": "0042_account_security",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1793334000000,
+      "tag": "0043_invitation_email_proof",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1793420400000,
+      "tag": "0044_oauth_identities",
+      "breakpoints": true
     }
   ]
 }

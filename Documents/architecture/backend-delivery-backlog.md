@@ -10,18 +10,15 @@ What is done in one table, then only what is still missing. Rules already in for
 | Phase 1 | Workspaces, invitations, projects, tasks, planning, insights, schedule, notifications and email (US-E1 to US-E15, US-F1 to US-F5) | `0014`-`0021`, `0023`-`0029` |
 | Phase 2 C1 | Community discovery, hosting and membership (US-B1 to US-B3, US-C1 to US-C3) | `0030`-`0031` |
 | Phase 2 C2 | Posts, comments, reports and community moderation (US-D1 to US-D4, US-G1 to US-G3) | `0032`-`0038` |
+| Staff decisions | Decisions of staff and communities about content and campaigns (GOV-9 to GOV-12, CNT-10) | `0039`-`0041` |
+| Phase 3 A1 | Email verification, password reset and change, sessions (US-A5 to US-A8) | `0042`-`0043` |
+| Phase 3 A2 | Google and GitHub sign-in, connecting and disconnecting them (US-A2, US-A9) | `0044` |
 
-## Next: Phase 3, accounts
+## Next: the rest of Phase 3, accounts
 
-Planned and approved, not started: [account security](../plans/2026-11-19-phase3-a1-account-security.md), then [OAuth](../plans/2026-11-19-phase3-a2-oauth.md). The migration numbers written in those plans are taken; use the next free ones.
-
-- Email verification before an account can use Spark. Until then every email goes to an unproven address, and sign-up says when an email is already registered; hiding that is part of this item (decided 2026-12-25).
-- Password reset, change password, seeing and ending sessions.
-- Google and GitHub sign-in, with linking and unlinking.
+- Hiding at sign-up that an email is already registered (decided 2026-12-25). Sign-up signs the person in at once, so it cannot answer neutrally yet: see [accounts](../business/accounts.md#approved-not-built).
 - A sign-in limit per account. Today the limits are per client address only.
 - Editing one's own profile (`PATCH /api/v1/me`).
-
-Requirements: link a provider by its subject, never by email alone; strict redirect allowlists; the answer to a reset request never says whether the email exists. Sign-up currently does say so, and stops with this work: see [accounts](../business/accounts.md#approved-not-built).
 
 ## Decisions needed first
 

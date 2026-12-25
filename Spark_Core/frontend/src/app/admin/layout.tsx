@@ -6,6 +6,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
+import { useEmailGate } from "../_lib/email-gate";
 import { useAuth } from "../auth-context";
 import { AdminProvider, useAdmin } from "./_components/admin-context";
 import { AuditIcon, BillingIcon, ChartIcon, ChevronIcon, CloseIcon, CommunityIcon, ExternalIcon, FlagIcon, LogoutIcon, MegaphoneIcon, MenuIcon, OverviewIcon, SidebarIcon, UserIcon } from "./_components/icons";
@@ -281,6 +282,7 @@ function CenteredMessage({ title, children }: { title: string; children?: ReactN
 export default function AdminLayout({ children }: { children: ReactNode }) {
   const { isAuthenticated, isLoading, platformRoles, refreshSession } = useAuth();
   const router = useRouter();
+  const unverified = useEmailGate();
   const pathname = usePathname();
   const signInUrl = `/login?redirect=${encodeURIComponent(pathname)}`;
 
@@ -294,7 +296,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
     return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
   }, [refreshSession]);
 
-  if (isLoading || !isAuthenticated) return <CenteredMessage title="Checking your access…" />;
+  if (isLoading || !isAuthenticated || unverified) return <CenteredMessage title="Checking your access…" />;
   if (!isStaff(platformRoles)) {
     return (
       <CenteredMessage title="This area is for Spark staff">

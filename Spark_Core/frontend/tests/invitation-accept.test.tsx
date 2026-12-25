@@ -8,7 +8,7 @@ const auth = {
   isAuthenticated: false,
   isLoading: false,
   platformRoles: [] as string[],
-  user: null as null | { id: string; displayName: string; email: string; avatarUrl: null },
+  user: null as null | { id: string; displayName: string; email: string; avatarUrl: null; emailVerified?: boolean },
   workspaces: [] as unknown[],
   login: vi.fn(),
   signup: vi.fn(async () => ({ success: true })),
@@ -141,7 +141,67 @@ describe("accept invitation page", () => {
   });
 });
 
+describe("accept invitation page: unverified accounts", () => {
+  it("proves the address with the invitation token, then accepts, without visiting /verify-email", async () => {
+    signIn();
+    auth.user = { ...auth.user!, emailVerified: false };
+    mockApi({
+      "POST /api/v1/invitations/preview": json(preview),
+      "POST /api/v1/auth/email-verification/invitation": json({ status: "verified" }),
+      "POST /api/v1/invitations/accept": json({ workspace: { id: "w1", slug: "northstar-labs" }, role: "admin", alreadyMember: false }),
+    });
+    window.sessionStorage.setItem(STORAGE_KEY, TOKEN);
+    render(<AcceptInvitationPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Join Northstar Labs" }));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/w/northstar-labs"));
+    expect(calls.map((call) => call.key).filter((key) => key !== "POST /api/v1/invitations/preview")).toEqual([
+      "POST /api/v1/auth/email-verification/invitation",
+      "POST /api/v1/invitations/accept",
+    ]);
+    expect(calls[1].body).toEqual({ token: TOKEN });
+    expect(router.replace).not.toHaveBeenCalledWith("/verify-email");
+    expect(router.push).not.toHaveBeenCalledWith("/verify-email");
+  });
+
+  it("does not call the proof route for a verified account", async () => {
+    signIn();
+    auth.user = { ...auth.user!, emailVerified: true };
+    mockApi({
+      "POST /api/v1/invitations/preview": json(preview),
+      "POST /api/v1/invitations/accept": json({ workspace: { id: "w1", slug: "northstar-labs" }, role: "admin", alreadyMember: false }),
+    });
+    window.sessionStorage.setItem(STORAGE_KEY, TOKEN);
+    render(<AcceptInvitationPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Join Northstar Labs" }));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/w/northstar-labs"));
+    expect(calls.some((call) => call.key.includes("email-verification"))).toBe(false);
+  });
+
+  it("names the invited address when an unverified account does not match", async () => {
+    signIn();
+    auth.user = { ...auth.user!, emailVerified: false };
+    mockApi({
+      "POST /api/v1/invitations/preview": json(preview),
+      "POST /api/v1/auth/email-verification/invitation": json({ code: "email_mismatch" }, 409),
+    });
+    window.sessionStorage.setItem(STORAGE_KEY, TOKEN);
+    render(<AcceptInvitationPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Join Northstar Labs" }));
+    expect(await screen.findByText("This invitation was sent to b***@example.com. Sign out and use that account.")).toBeInTheDocument();
+    expect(calls.some((call) => call.key === "POST /api/v1/invitations/accept")).toBe(false);
+  });
+});
+
 describe("sign-up from an invitation", () => {
+  it("goes to /verify-email after sign-up when there is no invitation", async () => {
+    render(<SignupPage />);
+    await userEvent.type(screen.getByLabelText(/Full name/), "Blake Rivers");
+    await userEvent.type(screen.getByLabelText("Work email"), "blake@example.com");
+    await userEvent.type(screen.getByLabelText("Password (min 12 characters)"), "a-long-password-123");
+    await userEvent.click(screen.getByRole("button", { name: "Create account" }));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/verify-email"));
+  });
+
   it("returns to the accept page after creating the account", async () => {
     search.params = new URLSearchParams("redirect=/invitations/accept");
     render(<SignupPage />);
@@ -150,5 +210,38 @@ describe("sign-up from an invitation", () => {
     await userEvent.type(screen.getByLabelText("Password (min 12 characters)"), "a-long-password-123");
     await userEvent.click(screen.getByRole("button", { name: "Create account" }));
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/invitations/accept"));
+  });
+
+  async function fillAndSubmit() {
+    render(<SignupPage />);
+    await userEvent.type(screen.getByLabelText(/Full name/), "Blake Rivers");
+    await userEvent.type(screen.getByLabelText("Work email"), "blake@example.com");
+    await userEvent.type(screen.getByLabelText("Password (min 12 characters)"), "a-long-password-123");
+    await userEvent.click(screen.getByRole("button", { name: "Create account" }));
+  }
+
+  it("sends the stored invitation token with the sign-up that came from the accept page", async () => {
+    window.sessionStorage.setItem(STORAGE_KEY, TOKEN);
+    auth.signup.mockClear();
+    search.params = new URLSearchParams("redirect=/invitations/accept");
+    await fillAndSubmit();
+    await waitFor(() => expect(auth.signup).toHaveBeenCalledWith("Blake Rivers", "blake@example.com", "a-long-password-123", TOKEN));
+    // The token never goes into a URL.
+    expect(router.push).toHaveBeenCalledWith("/invitations/accept");
+  });
+
+  it("never sends an invitation token in an ordinary sign-up, even if one is stored", async () => {
+    window.sessionStorage.setItem(STORAGE_KEY, TOKEN);
+    auth.signup.mockClear();
+    await fillAndSubmit();
+    await waitFor(() => expect(auth.signup).toHaveBeenCalledWith("Blake Rivers", "blake@example.com", "a-long-password-123", undefined));
+  });
+
+  it("sends no token from the accept page when the stored value is malformed", async () => {
+    window.sessionStorage.setItem(STORAGE_KEY, "not-a-token");
+    auth.signup.mockClear();
+    search.params = new URLSearchParams("redirect=/invitations/accept");
+    await fillAndSubmit();
+    await waitFor(() => expect(auth.signup).toHaveBeenCalledWith("Blake Rivers", "blake@example.com", "a-long-password-123", undefined));
   });
 });

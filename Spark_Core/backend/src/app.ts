@@ -2,10 +2,11 @@ import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
 import rateLimit from "@fastify/rate-limit";
 import swagger from "@fastify/swagger";
-import Fastify, { type FastifyInstance } from "fastify";
+import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import type { Redis } from "ioredis";
 import type { Pool } from "pg";
 import { randomUUID } from "node:crypto";
+import type { Writable } from "node:stream";
 
 import type { AppConfig, AuthConfig } from "./config.js";
 import { registerCommunityRoutes } from "./routes/communities/index.js";
@@ -13,9 +14,17 @@ import { registerAdminRoutes } from "./routes/admin/index.js";
 import { registerWorkspaceRoutes } from "./routes/workspace/index.js";
 import { registerOriginGuard } from "./routes/origin-guard.js";
 import { registerTextGuard } from "./routes/text-guard.js";
+import { registerAccountRoutes } from "./routes/account-credentials.js";
 import { registerCredentialRoutes } from "./routes/auth-credentials.js";
 import { registerAuthProxyRoutes } from "./routes/auth-proxy.js";
 import { registerAuthRoutes } from "./routes/auth.js";
+import { buildOAuthProviders, type OAuthProvider, type OAuthProviderId } from "./modules/oauth/providers.js";
+import { MockOAuthProvider } from "./modules/oauth/mock.js";
+import { registerIdentityRoutes } from "./routes/oauth-identities.js";
+import { registerMockOAuthRoutes } from "./routes/oauth-mock.js";
+import { OAUTH_SIGNUP_COOKIE, OAUTH_STATE_COOKIE, isOAuthRedirectRoute, redactOAuthUrl } from "./routes/oauth-routes-table.js";
+import { clearOAuthCookie } from "./routes/responses.js";
+import { registerOAuthRoutes } from "./routes/oauth.js";
 import { registerHealthRoute } from "./routes/health.js";
 import { problem } from "./routes/responses.js";
 import { RequestMetrics } from "./infrastructure/metrics.js";
@@ -40,6 +49,10 @@ export interface BuildAuthAppOptions {
   readonly redis?: Redis;
   readonly rateLimit?: boolean;
   readonly logger?: boolean;
+  /** Destination of the request log (tests); defaults to stdout. */
+  readonly logStream?: Writable;
+  /** Replaces the providers built from configuration (tests). */
+  readonly oauthProviders?: ReadonlyMap<OAuthProviderId, OAuthProvider>;
 }
 
 interface BaseAppOptions {
@@ -51,11 +64,14 @@ interface BaseAppOptions {
   readonly acceptRequestId?: boolean;
   readonly rateLimitMax: number;
   readonly rateLimitWindowMs: number;
+  /** Web app origin: a rate-limited OAuth start or callback redirects to its login page. */
+  readonly appBaseUrl: string;
   /** Redis key prefix; each process needs its own so one request is not counted twice. */
   readonly rateLimitNamespace: string;
   readonly redis?: Redis | undefined;
   readonly rateLimit?: boolean | undefined;
   readonly logger?: boolean | undefined;
+  readonly logStream?: Writable | undefined;
 }
 
 /** A serialization failure or deadlock: PostgreSQL undid the whole transaction, so the same request can be sent again. */
@@ -110,6 +126,17 @@ async function createBaseApp(options: BaseAppOptions): Promise<FastifyInstance> 
         ? false
         : {
             level: options.logLevel,
+            ...(options.logStream ? { stream: options.logStream } : {}),
+            serializers: {
+              // The default serializer prints the full URL; OAuth callbacks carry the provider's code and the state.
+              req: (request: FastifyRequest) => ({
+                method: request.method,
+                url: redactOAuthUrl(request.url),
+                host: request.host,
+                remoteAddress: request.ip,
+                remotePort: request.socket?.remotePort ?? 0,
+              }),
+            },
             redact: [
               "req.headers.authorization",
               "req.headers.cookie",
@@ -130,12 +157,23 @@ async function createBaseApp(options: BaseAppOptions): Promise<FastifyInstance> 
   });
 
   app.setErrorHandler(async (error, request, reply) => {
-    if (isClash(error)) {
-      request.log.warn({ err: error }, "Two changes collided");
+    const code = statusCode(error);
+    const clash = isClash(error);
+    if (clash) request.log.warn({ err: error }, "Two changes collided");
+    if ((clash || code === 429) && isOAuthRedirectRoute(request.method, request.routeOptions.url)) {
+      // Retry-After (set by the limiter) is kept; the flow cookies are cleared so the person can start over later.
+      clearOAuthCookie(reply, OAUTH_STATE_COOKIE);
+      clearOAuthCookie(reply, OAUTH_SIGNUP_COOKIE);
+      return reply
+        .code(302)
+        .header("Cache-Control", "private, no-store")
+        .header("Location", `${options.appBaseUrl}/login?oauth_error=${clash ? "provider_error" : "rate_limited"}`)
+        .send();
+    }
+    if (clash) {
       reply.header("Cache-Control", "private, no-store").header("Retry-After", "1");
       return problem(request, reply, 503, "Service Unavailable", "retry_later", "The request collided with another change. Try again.");
     }
-    const code = statusCode(error);
     if (code >= 500) {
       request.log.error({ err: error }, "Request failed");
     }
@@ -216,6 +254,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     corsOrigins: config.corsOrigins,
     rateLimitMax: config.rateLimitMax,
     rateLimitWindowMs: config.rateLimitWindowMs,
+    appBaseUrl: config.appBaseUrl,
     redis: options.redis,
     rateLimit: options.rateLimit,
     logger: options.logger,
@@ -226,8 +265,10 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     metrics.record(request.method, request.routeOptions.url ?? "unmatched", reply.statusCode, reply.elapsedTime);
   });
   app.addHook("onClose", async () => metrics.close());
-  registerOriginGuard(app, config.corsOrigins);
-  registerAuthProxyRoutes(app, { authServiceUrl: config.authServiceUrl, fetchImpl: options.fetchImpl });
+  // The mock provider's form exists (and is exempt from the origin guard) only outside production.
+  const mockRoutes = process.env.NODE_ENV !== "production";
+  registerOriginGuard(app, config.corsOrigins, { mockRoutes });
+  registerAuthProxyRoutes(app, { authServiceUrl: config.authServiceUrl, appBaseUrl: config.appBaseUrl, fetchImpl: options.fetchImpl, mockRoutes });
   if (options.pool) {
     registerAuthRoutes(app, { pool: options.pool });
     registerAdminRoutes(app, { pool: options.pool, redis: options.redis, metrics });
@@ -248,10 +289,23 @@ export async function buildAuthApp(options: BuildAuthAppOptions): Promise<Fastif
     trustedProxies: config.trustedProxies,
     rateLimitMax: config.rateLimitMax,
     rateLimitWindowMs: config.rateLimitWindowMs,
+    appBaseUrl: config.appBaseUrl,
     redis: options.redis,
     rateLimit: options.rateLimit,
     logger: options.logger,
+    logStream: options.logStream,
   });
-  if (options.pool) registerCredentialRoutes(app, { pool: options.pool });
+  if (options.pool) {
+    registerCredentialRoutes(app, { pool: options.pool });
+    registerAccountRoutes(app, { pool: options.pool, redis: options.redis });
+    registerIdentityRoutes(app, { pool: options.pool });
+    // The OAuth flow keeps its state in Redis; without it (tests that skip Redis) the routes are not registered.
+    if (options.redis) {
+      const providers = options.oauthProviders ?? buildOAuthProviders(config);
+      registerOAuthRoutes(app, { pool: options.pool, redis: options.redis, config, providers });
+      const mock = providers.get("mock");
+      if (config.oauthMock && mock instanceof MockOAuthProvider) registerMockOAuthRoutes(app, { config, provider: mock });
+    }
+  }
   return app;
 }

@@ -8,13 +8,14 @@ import { dueRemindersJob } from "./modules/jobs/due-reminders.js";
 import { createJobRunner } from "./modules/jobs/runner.js";
 import type { JobContext } from "./modules/jobs/runner.js";
 import { weeklyDigestJob } from "./modules/jobs/weekly-digest.js";
+import { runAccountEmailsOnce } from "./modules/outbox/account-emails.js";
 import { createDispatcher } from "./modules/outbox/dispatcher.js";
 import { outboxHandlers } from "./modules/outbox/handlers.js";
 
 // Background worker. It alone holds the worker database role (spark_worker), which can only claim and
-// settle outbox events, read or re-tokenize invitations, and read task-assigned emails and record their
-// delivery. It serves no HTTP traffic. Logs carry counts and error codes only: never addresses, tokens or
-// message text.
+// settle outbox events and account emails (verification, password reset), read or re-tokenize invitations,
+// and read task-assigned emails and record their delivery. It serves no HTTP traffic. Logs carry counts and
+// error codes only: never addresses, tokens or message text.
 const IDLE_WAIT_MS = 2_000;
 const JOB_INTERVAL_MS = 60_000;
 const once = process.argv.includes("--once");
@@ -94,13 +95,23 @@ try {
     try {
       const result = await dispatcher.runOnce();
       if (result.claimed > 0) log("info", "Outbox batch processed", result);
+      // Verification and password reset emails share the turn; a failure here must not starve the outbox.
+      let accountClaimed = 0;
+      try {
+        const accountResult = await runAccountEmailsOnce({ pool, sender, appBaseUrl: config.appBaseUrl });
+        accountClaimed = accountResult.claimed;
+        if (accountResult.claimed > 0) log("info", "Account email batch processed", accountResult);
+      } catch (error) {
+        log("error", "Account email batch failed", { code: errorCode(error) });
+        if (once) process.exitCode = 1;
+      }
       jobFailed = false;
       const jobs = await runner.runDue(jobContext);
       for (const [job, outcome] of Object.entries(jobs)) {
         if (outcome.claimed > 0) log("info", "Scheduled batch processed", { job, ...outcome });
       }
       if (jobFailed && once) process.exitCode = 1;
-      if (result.claimed === 0) {
+      if (result.claimed === 0 && accountClaimed === 0) {
         if (once) break;
         await idle(IDLE_WAIT_MS);
       }

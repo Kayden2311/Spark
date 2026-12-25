@@ -4,13 +4,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { INVITE_TOKEN_KEY, accountApi } from "../../_lib/account";
+import { isUnverified } from "../../_lib/email-gate";
 import { useAuth } from "../../auth-context";
 import { SparkLogo as SparkMark } from "../../brand/spark-logo";
 import { initials } from "../../components";
 import { ApiError, SESSION_EXPIRED_EVENT, messageOf, roleLabel, workspaceApi, type AcceptedInvitation, type InvitationPreview } from "../../w/_lib/api";
 
-/** The emailed token lives here between the link and the accept call, so sign-in and sign-up can come back to it. */
-const INVITE_TOKEN_KEY = "spark:invite-token";
 const TOKEN_PATTERN = /^[0-9a-f]{64}$/u;
 const RETURN_TO = "/invitations/accept";
 
@@ -122,6 +122,26 @@ export default function AcceptInvitationPage() {
     setJoining(true);
     setJoinError(null);
     try {
+      // The emailed token proves inbox access, so an unverified account whose address matches is verified here,
+      // without a detour through /verify-email.
+      if (isUnverified(user)) {
+        try {
+          await accountApi("/email-verification/invitation", { body: { token: state.token } });
+        } catch (proofError) {
+          if (proofError instanceof ApiError && proofError.status === 409 && proofError.code === "email_mismatch") {
+            setJoining(false);
+            setMismatch(true);
+            return;
+          }
+          if (proofError instanceof ApiError && proofError.status === 404) {
+            store(null);
+            setJoining(false);
+            setState({ kind: "terminal", reason: "invalid" });
+            return;
+          }
+          throw proofError;
+        }
+      }
       const { data } = await workspaceApi<AcceptedInvitation>("/invitations/accept", { method: "POST", body: { token: state.token } });
       store(null);
       await refreshSession();

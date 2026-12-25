@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 
+import { useEmailGate } from "../_lib/email-gate";
 import { useAuth } from "../auth-context";
 import { SparkLogo as SparkMark } from "../brand/spark-logo";
 import { initials } from "../components";
@@ -23,6 +24,7 @@ const METHODS = [
 export default function OnboardingPage() {
   const { isAuthenticated, isLoading, refreshSession, user, workspaces } = useAuth();
   const router = useRouter();
+  const unverified = useEmailGate();
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
   const [slugEdited, setSlugEdited] = useState(false);
@@ -41,7 +43,7 @@ export default function OnboardingPage() {
     return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
   }, [refreshSession]);
 
-  if (isLoading || !isAuthenticated) return <WorkspaceSplash label="Checking your session…" />;
+  if (isLoading || !isAuthenticated || unverified) return <WorkspaceSplash label="Checking your session…" />;
 
   const onNameChange = (value: string) => {
     setName(value);

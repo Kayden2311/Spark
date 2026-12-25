@@ -4,7 +4,9 @@ import { escapeHtml, renderEmail } from "../src/modules/email/layout.js";
 import { dueReminderEmail } from "../src/modules/email/templates/due-reminder.js";
 import type { DueReminderTask } from "../src/modules/email/templates/due-reminder.js";
 import { invitationEmail } from "../src/modules/email/templates/invitation.js";
+import { passwordResetEmail } from "../src/modules/email/templates/password-reset.js";
 import { taskAssignedEmail } from "../src/modules/email/templates/task-assigned.js";
+import { verifyEmailEmail } from "../src/modules/email/templates/verify-email.js";
 import { weeklyDigestEmail } from "../src/modules/email/templates/weekly-digest.js";
 import type { WeeklyDigestEmailInput } from "../src/modules/email/templates/weekly-digest.js";
 
@@ -196,5 +198,60 @@ describe("weekly digest email", () => {
     expect(text).toContain("Nothing was completed.");
     expect(text).toContain("no plan window");
     expect(text).not.toContain("No plan");
+  });
+});
+
+describe("verify email", () => {
+  const verifyUrl = `http://localhost:3000/verify-email#token=${"b".repeat(64)}`;
+  const verifyInput = { displayName: "<b>Ana</b> & Co\r\nBcc: x", verifyUrl, expiresAt: new Date("2026-10-26T12:00:00Z") };
+
+  it("uses the exact subject and escapes the name", () => {
+    const message = verifyEmailEmail(verifyInput);
+    expect(message.subject).toBe("Confirm your email for Spark");
+    expect(message.html).not.toContain("<b>");
+    expect(message.html).toContain("&lt;b&gt;Ana&lt;/b&gt; &amp; Co Bcc: x");
+  });
+
+  it("carries the fragment link in HTML and text, with the expiry", () => {
+    const { html, text } = verifyEmailEmail(verifyInput);
+    expect(html).toContain(`href="${verifyUrl}"`);
+    expect(text).toContain(verifyUrl);
+    expect(text).toContain("October 26, 2026");
+  });
+
+  it("has no notification settings footer link", () => {
+    const { html, text } = verifyEmailEmail(verifyInput);
+    for (const part of [html, text]) {
+      expect(part).not.toContain("Manage email settings");
+      expect(part).not.toContain("/settings/notifications");
+    }
+  });
+});
+
+describe("password reset email", () => {
+  const resetUrl = `http://localhost:3000/reset-password#token=${"c".repeat(64)}`;
+  const resetInput = { displayName: "<i>Ana</i>", resetUrl, expiresAt: new Date("2026-10-26T12:00:00Z") };
+
+  it("uses the exact subject and escapes the name", () => {
+    const message = passwordResetEmail(resetInput);
+    expect(message.subject).toBe("Reset your Spark password");
+    expect(message.html).not.toContain("<i>");
+    expect(message.html).toContain("&lt;i&gt;Ana&lt;/i&gt;");
+  });
+
+  it("carries the fragment link and the ignore line in HTML and text", () => {
+    const { html, text } = passwordResetEmail(resetInput);
+    expect(html).toContain(`href="${resetUrl}"`);
+    expect(text).toContain(resetUrl);
+    expect(html).toContain("If you didn&#39;t ask for this, you can ignore this email");
+    expect(text).toContain("If you didn't ask for this, you can ignore this email — your password stays the same.");
+  });
+
+  it("has no notification settings footer link", () => {
+    const { html, text } = passwordResetEmail(resetInput);
+    for (const part of [html, text]) {
+      expect(part).not.toContain("Manage email settings");
+      expect(part).not.toContain("/settings/notifications");
+    }
   });
 });

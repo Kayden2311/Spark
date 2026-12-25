@@ -18,6 +18,8 @@ export interface SessionPrincipal {
   email: string;
   platformRoles: string[];
   workspaces: WorkspaceSummary[];
+  /** False until the primary email is verified; the database fails workspace access closed meanwhile. */
+  emailVerified: boolean;
 }
 
 export function parseCookies(cookieHeader: string | undefined): Record<string, string> {
@@ -50,16 +52,17 @@ export function readSessionTokenHash(cookieHeader: string | undefined): Buffer |
   return token ? hashSessionToken(token) : null;
 }
 
-interface PrincipalRow {
+export interface PrincipalRow {
   user_id: string;
   display_name: string;
   avatar_url: string | null;
   email: string | null;
   platform_roles: string[];
   workspaces: WorkspaceSummary[];
+  email_verified: boolean;
 }
 
-const PRINCIPAL_COLUMNS = "user_id, display_name, avatar_url, email, platform_roles, workspaces";
+const PRINCIPAL_COLUMNS = "user_id, display_name, avatar_url, email, platform_roles, workspaces, email_verified";
 
 /** Resolves an active session to its user, roles and workspaces; null when the session is invalid. */
 export async function loadSessionPrincipal(db: Pool | PoolClient, tokenHash: Buffer): Promise<SessionPrincipal | null> {
@@ -67,13 +70,16 @@ export async function loadSessionPrincipal(db: Pool | PoolClient, tokenHash: Buf
   return toPrincipal(result.rows[0]);
 }
 
-/** Creates a session for a verified password user and returns its principal; null when the user cannot sign in. */
-export async function startSession(db: Pool, userId: string, tokenHash: Buffer, expiresAt: Date): Promise<SessionPrincipal | null> {
-  const result = await db.query<PrincipalRow>(`SELECT ${PRINCIPAL_COLUMNS} FROM spark.auth_start_session($1,$2,$3)`, [userId, tokenHash, expiresAt]);
+/**
+ * Creates a session for a password user and returns its principal; null when the user cannot sign in.
+ * The optional user agent is shown in the user's session list (the database trims it to 200 characters).
+ */
+export async function startSession(db: Pool, userId: string, tokenHash: Buffer, expiresAt: Date, userAgent: string | null = null): Promise<SessionPrincipal | null> {
+  const result = await db.query<PrincipalRow>(`SELECT ${PRINCIPAL_COLUMNS} FROM spark.auth_start_session($1,$2,$3,$4)`, [userId, tokenHash, expiresAt, userAgent]);
   return toPrincipal(result.rows[0]);
 }
 
-function toPrincipal(row: PrincipalRow | undefined): SessionPrincipal | null {
+export function toPrincipal(row: PrincipalRow | undefined): SessionPrincipal | null {
   if (!row) return null;
   return {
     userId: row.user_id,
@@ -82,6 +88,7 @@ function toPrincipal(row: PrincipalRow | undefined): SessionPrincipal | null {
     email: row.email ?? "",
     platformRoles: row.platform_roles,
     workspaces: row.workspaces,
+    emailVerified: row.email_verified,
   };
 }
 

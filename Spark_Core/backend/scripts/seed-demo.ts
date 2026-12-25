@@ -190,8 +190,8 @@ async function main() {
     userRows.rows.forEach((row, index) => { members[index]!.id = row.id; });
     await client.query(
       `INSERT INTO spark.user_emails (user_id, email, normalized_email, is_primary, verified_at, created_at)
-       SELECT u, e, lower(e), true, CASE WHEN v THEN c END, c FROM unnest($1::uuid[], $2::text[], $3::boolean[], $4::timestamptz[]) AS t(u, e, v, c)`,
-      [members.map((m) => m.id), members.map((m) => m.email), members.map(() => chance(0.8)), members.map((m) => iso(m.createdAt))],
+       SELECT u, e, lower(e), true, c, c FROM unnest($1::uuid[], $2::text[], $3::timestamptz[]) AS t(u, e, c)`,
+      [members.map((m) => m.id), members.map((m) => m.email), members.map((m) => iso(m.createdAt))],
     );
     const workspaceRows = await client.query<{ id: string }>(
       `INSERT INTO spark.workspaces (slug, name, status, created_by_user_id, created_at)

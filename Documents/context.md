@@ -10,8 +10,8 @@ All repository content must be English. This includes source code, identifiers, 
 
 Application code lives in `Spark_Core` as a pnpm workspace:
 
-- `frontend`: Next.js 16, React 19, and TypeScript with one light design system: the landing page, the member app, and the staff console at `/admin`. The Google and GitHub buttons on `/login` are placeholders.
-- `backend`: Fastify and TypeScript, organized as a pragmatic Clean Architecture modular monolith. One build runs as three processes: the public API, a private auth process that alone holds the login database role, and a background worker that alone holds the `spark_worker` role and delivers outbox email over SMTP (credential security boundaries, not separate codebases). The worker role has no table privileges; it only executes the `spark.worker_*` functions.
+- `frontend`: Next.js 16, React 19, and TypeScript with one light design system: the landing page, the member app, and the staff console at `/admin`. `/login` and `/signup` show a Google or GitHub button for each provider the server has credentials for.
+- `backend`: Fastify and TypeScript, organized as a pragmatic Clean Architecture modular monolith. One build runs as three processes: the public API, a private auth process that alone holds the login database role, and a background worker that alone holds the `spark_worker` role and delivers outbox email and the account emails (confirm your email, reset your password) over SMTP (credential security boundaries, not separate codebases). The worker role has no table privileges; it only executes the `spark.worker_*` functions.
 - `infra`: local Redis and Mailpit (SMTP catcher on `127.0.0.1:1025`, inbox at `http://localhost:8025`) through Docker Compose, and local PostgreSQL on port 5432.
 
 ### Admin dashboards
