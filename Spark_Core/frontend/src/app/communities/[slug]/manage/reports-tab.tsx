@@ -42,8 +42,14 @@ export function ReportsTab({ context }: { context: ManageContext }) {
   }, [handleAccess, list.error]);
 
   const items = list.items ?? [];
-  const failed = Boolean(list.error) && !list.items;
+  const failed = Boolean(list.error);
   const base = `/communities/${encodeURIComponent(community.slug)}`;
+  const heading = () => document.getElementById("reports-title");
+  // The button leaves with the message, so the keyboard needs another place first.
+  const retry = () => {
+    heading()?.focus();
+    list.reload();
+  };
 
   return (
     <section aria-labelledby="reports-title" className="spPanel">
@@ -58,18 +64,18 @@ export function ReportsTab({ context }: { context: ManageContext }) {
       {failed && !(list.error instanceof ApiError && list.error.status === 401) && (
         <div className="spAlert spAlertDanger spPanelAlert" role="alert">
           {contentErrorMessage(list.error)}
-          <button className="spBtn spBtnSecondary spBtnSm" onClick={list.reload} type="button">Try again</button>
+          <button className="spBtn spBtnSecondary spBtnSm" onClick={retry} type="button">Try again</button>
         </div>
       )}
 
-      {!list.items && !failed && (
+      {list.loading && items.length === 0 && (
         <div aria-busy="true" className="spRowsSkeleton" role="status">
           <span className="spSrOnly">Loading reports…</span>
           <span className="spSkeleton" /><span className="spSkeleton" /><span className="spSkeleton" />
         </div>
       )}
 
-      {list.items && items.length === 0 && (
+      {!list.loading && !failed && items.length === 0 && (
         <div className="spEmpty">
           <span aria-hidden="true" className="spEmptyIcon"><svg viewBox="0 0 24 24"><path d="M5 20V4.5M5 5h11l-1.8 3.5L16 12H5" /></svg></span>
           <h3 className="spEmptyTitle">No open reports</h3>
@@ -151,27 +157,24 @@ export function ReportsTab({ context }: { context: ManageContext }) {
         <ModerationDialog
           action={deciding.action}
           hidden={deciding.item.target.moderation !== "visible"}
-          fallbackFocus={() => document.getElementById("reports-title")}
+          fallbackFocus={heading}
           id={deciding.item.target.id}
           kind={deciding.item.target.kind}
           onClose={() => setDeciding(null)}
           onDone={(result) => {
             const done = deciding;
             const noun = done.item.target.kind === "post" ? "Post" : "Comment";
-            if (!result.changed) {
-              // Somebody else was first. Reports that arrived since can still be open, so ask instead of guessing.
-              list.reload();
-              notify("This was already decided. The list is up to date now.");
-              return;
-            }
-            if (done.action === "restore") {
+            // Decided before: reports that arrived since can still be open, so ask for the queue again. An answer that is
+            // already on its way may be older than this decision, so that one is replaced as well.
+            if (!result.changed || list.loading) list.reload();
+            if (done.action === "restore" && result.changed) {
               // Restoring does not close reports: the row stays, now shown as visible.
               list.setItems((current) => current.map((entry) => (keyOf(entry) === keyOf(done.item) ? { ...entry, target: { ...entry.target, moderation: result.moderation } } : entry)));
               notify(`${noun} restored.`);
               return;
             }
             list.setItems((current) => current.filter((entry) => keyOf(entry) !== keyOf(done.item)));
-            notify(done.action === "hide" ? `${noun} hidden.` : "Reports dismissed.");
+            notify(!result.changed ? "This was already decided." : done.action === "hide" ? `${noun} hidden.` : "Reports dismissed.");
           }}
         />
       )}

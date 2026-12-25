@@ -36,5 +36,5 @@ GOV-9 to GOV-12 were decided on 2026-12-25. With a single staff member, a report
 ## Not built
 
 - Staff act on content only through a report. They cannot hide something nobody reported, and once its reports are closed they cannot show again what the community hid.
-- `/admin/reports` does not mark what the staff member wrote. It still offers every decision, and the API refuses with `own_content` (GOV-9).
+- `/admin/reports` does not mark what the staff member wrote. It still offers every decision, and the API refuses all but hiding what is still visible (`own_content`, GOV-9).
 - Staff access has no second factor.

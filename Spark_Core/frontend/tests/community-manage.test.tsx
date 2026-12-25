@@ -543,25 +543,75 @@ describe("community manage page: Reports tab", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("loads the queue again when somebody else already hid it, because reports can still be open", async () => {
-    let hidden = false;
-    serveReports(manager(), [], (url, init) => {
-      if (url.pathname === "/api/v1/posts/p1/moderation" && init.method === "POST") {
-        hidden = true;
-        return json({ moderation: "hidden", reportsClosed: 0, changed: false, version: 2 });
-      }
-      return url.pathname === REPORTS ? json({ items: [queueItem({}, { isAuthor: true, moderation: hidden ? "hidden" : "visible" })] }) : undefined;
+  describe("when it was already decided (changed: false)", () => {
+    const post = "/api/v1/posts/p1/moderation";
+    const second = queueItem({}, { id: "p9", postId: "p9", title: "Second one", authorName: "Rob Rude" });
+    const decide = async (button: string, confirm: string) => {
+      await userEvent.click(await screen.findByRole("button", { name: button }));
+      await userEvent.type(screen.getByLabelText("Reason"), "Spam ad");
+      await userEvent.click(screen.getByRole("button", { name: confirm }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    };
+    /** `after` answers every load of the queue that follows a decision; the first load shows `before`. */
+    const open = async (before: unknown[], after: (load: number) => Response | Promise<Response>, answers: Record<string, object>) => {
+      let loads = 0;
+      serveReports(manager(), [], (url, init) => {
+        if (init.method === "POST" && answers[url.pathname]) return json({ reportsClosed: 0, version: 2, ...answers[url.pathname] });
+        if (url.pathname !== REPORTS) return undefined;
+        loads += 1;
+        return loads === 1 ? json({ items: before }) : (after(loads) as Response);
+      });
+      render(<ManageCommunity slug="northstar-founders" />);
+      await openTab("Reports");
+    };
+    const title = () => screen.getByRole("heading", { name: "Reported content" });
+
+    it("keeps an item whose reports are still open", async () => {
+      await open([queueItem({}, { isAuthor: true })], () => json({ items: [queueItem({}, { isAuthor: true, moderation: "hidden" })] }), { [post]: { moderation: "hidden", changed: false } });
+      await decide("Hide post by Sam Spammer", "Hide post");
+      expect(await screen.findByText("This was already decided.")).toBeInTheDocument();
+      expect(await screen.findByText("Hidden")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Buy cheap watches" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Hide post by Sam Spammer" })).not.toBeInTheDocument();
+      expect(title()).toHaveFocus();
     });
-    render(<ManageCommunity slug="northstar-founders" />);
-    await openTab("Reports");
-    await userEvent.click(await screen.findByRole("button", { name: "Hide post by Sam Spammer" }));
-    await userEvent.type(screen.getByLabelText("Reason"), "Spam ad");
-    await userEvent.click(screen.getByRole("button", { name: "Hide post" }));
-    expect(await screen.findByText("This was already decided. The list is up to date now.")).toBeInTheDocument();
-    expect(await screen.findByText("Hidden")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Buy cheap watches" })).toBeInTheDocument();
-    expect(screen.queryByText("No open reports")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Hide post by Sam Spammer" })).not.toBeInTheDocument();
+
+    it.each([
+      ["Hide post by Sam Spammer", "Hide post", "visible"],
+      ["Keep post by Sam Spammer", "Keep and dismiss", "visible"],
+      ["Restore post by Sam Spammer", "Restore post", "hidden"],
+    ])("moves focus to the heading when nothing is left to decide: %s", async (button, confirm, moderation) => {
+      await open([queueItem({}, { moderation })], () => json({ items: [] }), { [post]: { moderation, changed: false } });
+      await decide(button, confirm);
+      expect(await screen.findByText("No open reports")).toBeInTheDocument();
+      expect(title()).toHaveFocus();
+    });
+
+    it("says so when the queue cannot be loaded again, and tries again on request", async () => {
+      await open([queueItem()], (load) => (load === 2 ? json({ title: "Broken" }, 500) : json({ items: [queueItem({}, { moderation: "hidden" })] })), { [post]: { moderation: "hidden", changed: false } });
+      await decide("Hide post by Sam Spammer", "Hide post");
+      const alert = (await screen.findByRole("button", { name: "Try again" })).closest('[role="alert"]');
+      expect(alert).toBeInTheDocument();
+      expect(screen.queryByText("No open reports")).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(await screen.findByText("Hidden")).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(title()).toHaveFocus();
+    });
+
+    it("does not bring back an item that was decided while the queue was loading", async () => {
+      let arrive: (response: Response) => void = () => {};
+      await open([queueItem(), second], (load) => (load === 2 ? new Promise<Response>((resolve) => { arrive = resolve; }) : json({ items: [] })), {
+        [post]: { moderation: "hidden", changed: false },
+        "/api/v1/posts/p9/moderation": { moderation: "hidden", reportsClosed: 3, changed: true },
+      });
+      await decide("Hide post by Sam Spammer", "Hide post");
+      await decide("Hide post by Rob Rude", "Hide post");
+      arrive(json({ items: [second] }));
+      expect(await screen.findByText("No open reports")).toBeInTheDocument();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(screen.queryByRole("link", { name: "Second one" })).not.toBeInTheDocument();
+    });
   });
 
   it("removes the row after Keep, which dismisses the reports", async () => {

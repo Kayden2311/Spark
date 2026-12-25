@@ -27,7 +27,9 @@ export function useList<T>(load: ((signal: AbortSignal) => Promise<{ items: T[] 
     if (!load) return;
     const controller = new AbortController();
     load(controller.signal).then(
-      (page) => setSettled({ key, items: page.items, error: null }),
+      (page) => {
+        if (!controller.signal.aborted) setSettled({ key, items: page.items, error: null });
+      },
       (error: unknown) => {
         if (!controller.signal.aborted) setSettled((previous) => ({ key, items: previous.items, error }));
       },
