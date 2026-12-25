@@ -43,7 +43,7 @@ Documentation must never describe an unverified capability as operational.
 | Cache and limiter | Redis | Shared cache, distributed rate limits, and short-lived coordination. |
 | Contracts | Fastify JSON Schema and OpenAPI | Runtime validation and generated API documentation without a premature shared package. |
 | Tests | Vitest and focused integration tests | Fast feedback with real dependency coverage where it matters. |
-| CI | None yet | The repository has no workflow, so `pnpm check` must be run by hand before a merge. |
+| CI | GitHub Actions | `.github/workflows/check.yml` runs the same scripts as a person: code, database, dependencies. |
 
 Use Node.js 26 and the pnpm version pinned by the repository. Prefer a modular monolith until measured scale or team ownership justifies another deployable service. Do not add Kafka, Kubernetes, Elasticsearch, a service mesh, or a graph database for the MVP.
 

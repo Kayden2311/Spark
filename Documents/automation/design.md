@@ -32,4 +32,4 @@ Show that the new check fails on the old mistake before relying on it. Then upda
 
 ## Source
 
-The method follows [pstack](https://github.com/cursor/plugins/tree/main/pstack) by Lauren Tan (MIT), read through the mirror [backnotprop/pstack](https://github.com/backnotprop/pstack): mainly its `architect`, `correct` and refactoring guides. The wording and examples are Spark's own.
+The method follows [pstack](https://github.com/cursor/plugins/tree/main/pstack) by Lauren Tan (MIT), read through the mirror [backnotprop/pstack](https://github.com/backnotprop/pstack): mainly its `architect`, `correct` and refactoring guides here, `swarm`, `arena` and `interrogate` in [several agents at once](parallel-agents.md) and [independent review](independent-review.md), and its pull-request playbooks in [pull requests](pull-requests.md). Left out: anything that merges without a person, runs unattended, or needs its own editor or bots. The wording and examples are Spark's own.

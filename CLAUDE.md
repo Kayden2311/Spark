@@ -36,7 +36,9 @@ Spark helps startup communities find each other, manage members, talk, and run p
 | Running Spark on a computer | `Spark_Core/README.md` | |
 | Putting Spark on a server | `Documents/deployment/hosting-checklist.md` | |
 | Designing a change, or a mistake that came back | `Documents/automation/design.md` | |
-| Testing, review, merging | `Documents/automation/README.md` | |
+| Testing, review, what GitHub checks | `Documents/automation/README.md` | |
+| Opening, watching or merging a pull request | `Documents/automation/pull-requests.md` | |
+| Several people or agents at once | `Documents/automation/parallel-agents.md` | |
 
 Files in `Documents/plans` and dated design files record what was decided on that day. They are history, not current behavior.
 
@@ -131,10 +133,11 @@ Run from `Spark_Core`:
 pnpm check:docs                              # this dictionary and the rule files against the code
 pnpm check                                   # docs, lint, types, tests, build
 pnpm --filter @spark/backend test:database   # rules inside PostgreSQL; needs a local database
+pnpm check:dependencies                      # known vulnerabilities; needs the internet
 pnpm dev                                     # frontend 3000, API 4000, auth 4100, worker
 ```
 
-`pnpm check:docs` fails when this file passes 200 lines, a link is broken, a rule names a function or test that no longer exists, or a new route or story has no rule file. No CI runs these checks, so run them before pushing.
+`pnpm check:docs` fails when this file passes 200 lines, a link is broken, a rule names a function or test that no longer exists, or a new route or story has no rule file. GitHub runs all these checks on every pull request (`.github/workflows/check.yml`), but does not stop a merge while they are red. Run them before pushing.
 
 ## Adding a rule or a domain
 
