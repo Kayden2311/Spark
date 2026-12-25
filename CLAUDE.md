@@ -137,7 +137,7 @@ pnpm check:dependencies                      # known vulnerabilities; needs the 
 pnpm dev                                     # frontend 3000, API 4000, auth 4100, worker
 ```
 
-`pnpm check:docs` fails when this file passes 200 lines, a link is broken, a rule names a function or test that no longer exists, or a new route or story has no rule file. GitHub runs all these checks on every pull request (`.github/workflows/check.yml`), but does not stop a merge while they are red. Run them before pushing.
+`pnpm check:docs` fails when this file passes 200 lines, a link is broken, a rule names a function or test that no longer exists, or a new route or story has no rule file. GitHub runs all these checks on every pull request (`.github/workflows/check.yml`) and refuses to merge into `main` until they are green. Run them before pushing.
 
 ## Adding a rule or a domain
 

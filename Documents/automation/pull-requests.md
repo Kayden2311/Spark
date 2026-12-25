@@ -42,4 +42,8 @@ gh pr merge <number> --squash --match-head-commit <sha>
 
 ## What GitHub enforces
 
-The checks run on every pull request, but nothing stops a merge while they are red. That takes a ruleset on `main` that requires a pull request and the three checks. It is a repository setting, not a file, and it is not configured yet.
+Since 2026-12-25 the ruleset "main: checks must be green" refuses a commit on `main` until `Code`, `Database` and `Dependencies` passed on it. Nobody can bypass it, the owner included. A direct push is refused for the same reason, so work reaches `main` through a pull request.
+
+- **Not enforced:** a review, or being up to date with `main`. Two pull requests can each be green and still break together, so follow [Several pull requests](#merge).
+- **`Dependencies` can turn red without a change,** when a vulnerability becomes known. Update the package first.
+- It is a repository setting, not a file. An admin changes it under Settings, Rules. To read it: `gh api repos/{owner}/{repo}/rules/branches/main`.
