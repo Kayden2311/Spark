@@ -1233,7 +1233,8 @@ describe("Local PostgreSQL schema", () => {
     await owner.query("COMMIT");
     await owner.query(`INSERT INTO ${table("posts")} (id,tenant_id,community_id,author_user_id,title,body,moderation_status) VALUES ($1,$2,$3,$4,'Insight post','Body','hidden')`, [post, tenant, community, member]);
     await owner.query(`INSERT INTO ${table("post_comments")} (id,tenant_id,community_id,post_id,author_user_id,body) VALUES ($1,$2,$3,$4,$5,'Insight comment')`, [comment, tenant, community, post, member]);
-    await owner.query(`INSERT INTO ${table("content_reports")} (id,tenant_id,community_id,reporter_user_id,post_id,reason_code,status,resolved_at,created_at) VALUES ($1,$2,$3,$4,$5,'spam','resolved',now(),now()-interval '2 hours')`, [report, tenant, community, admin, post]);
+    // Opened two hours ago, but never before today (UTC): the series below expects it in today's row.
+    await owner.query(`INSERT INTO ${table("content_reports")} (id,tenant_id,community_id,reporter_user_id,post_id,reason_code,status,resolved_at,created_at) VALUES ($1,$2,$3,$4,$5,'spam','resolved',now(),greatest(now()-interval '2 hours', date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'))`, [report, tenant, community, admin, post]);
     // Billing: one monthly and one yearly paid subscription plus one free workspace.
     await owner.query(`INSERT INTO ${table("subscription_plans")} (id,code,name,billing_kind) VALUES ($1,$3,'Free','free'),($2,$4,'Pro','paid')`, [freePlan, proPlan, `free-${freePlan}`, `pro-${proPlan}`]);
     await owner.query(`INSERT INTO ${table("plan_prices")} (id,plan_id,currency,amount_minor,billing_interval,provider,provider_price_id) VALUES ($1,$3,'USD',2900,'month','demo',$4),($2,$3,'USD',120000,'year','demo',$5)`, [monthly, yearly, proPlan, `m-${monthly}`, `y-${yearly}`]);
