@@ -5,8 +5,9 @@ Every endpoint of the public API. The rules that all of them share (errors, `If-
 - Paths start with `/api/v1`, except `GET /health`.
 - "Versioned" means the write needs `If-Match` and answers `412 version_mismatch` with `current` when stale.
 - Writes are limited to 30 a minute per client address unless the table says otherwise. The limits on creating posts, comments and reports count per session instead.
+- Until a person confirms their email, member and staff endpoints answer `403 email_unverified`, and community reads treat them as signed out. The account endpoints are forwarded to the auth process.
 - An id that is unknown and an id the caller may not see give the same `404`.
-- A clash between two changes answers `503 retry_later` with `Retry-After: 1`; send the same request again.
+- A clash between two changes answers `503 retry_later` with `Retry-After: 1`; send the same request again. The OAuth start and callback redirect to the login page instead.
 - `Spark_Core/backend/tests/api-docs.test.ts` fails when this list and the running API differ.
 
 ## Accounts
@@ -17,7 +18,25 @@ Every endpoint of the public API. The rules that all of them share (errors, `If-
 | `POST /auth/password/sign-up` | Create an account and sign in | Forwarded to the auth process; 5 a minute per address |
 | `POST /auth/password/sign-in` | Sign in | Forwarded to the auth process; 10 a minute per address |
 | `POST /auth/sign-out` | End this session | |
-| `GET /me` | The signed-in person and their platform roles | |
+| `POST /auth/email-verification` | Send the confirmation email again | `202`; 3 an hour per person |
+| `POST /auth/email-verification/confirm` | Confirm an email with the emailed token | No session; 10 in 10 minutes; `410 token_expired` |
+| `POST /auth/email-verification/invitation` | Confirm an email with an emailed invitation | 10 in 10 minutes; `409 email_mismatch` for another address |
+| `POST /auth/password/forgot` | Ask for a reset link | No session; always `202`; 5 an hour per address, 3 an hour per email |
+| `POST /auth/password/reset` | Set a new password with the emailed token | No session; 10 in 10 minutes; ends every session |
+| `POST /auth/password/change` | Change or set my password | 5 in 10 minutes per person; ends my other sessions |
+| `GET /auth/sessions` | Where I am signed in | |
+| `DELETE /auth/sessions/{id}` | End one of my sessions | |
+| `POST /auth/sessions/revoke-others` | End all my other sessions | |
+| `GET /auth/oauth/providers` | Google and GitHub, and whether each is enabled | No session |
+| `GET /auth/oauth/{provider}/start` | Go to the provider | A page visit, answers redirects; `intent=link` connects it to my account; 20 in 10 minutes |
+| `GET /auth/oauth/{provider}/callback` | Return from the provider | A page visit, answers redirects; 30 in 10 minutes |
+| `GET /auth/oauth/signup` | The profile to confirm before the account is created | Needs the sign-up cookie; `410 signup_expired` |
+| `POST /auth/oauth/signup` | Create the account and sign in | Needs the sign-up cookie; 10 in 10 minutes |
+| `GET /auth/identities` | Providers connected to my account | |
+| `DELETE /auth/identities/{provider}` | Disconnect a provider | `409 last_sign_in_method` |
+| `GET /auth/oauth/mock/authorize` | Sign-in form of the development provider | Not in production |
+| `POST /auth/oauth/mock/authorize` | Submit that form | Not in production |
+| `GET /me` | The signed-in person, their platform roles and whether their email is confirmed | |
 
 ## Workspaces, members, invitations
 

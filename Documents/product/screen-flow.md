@@ -90,10 +90,14 @@ Expired, revoked, already used and unknown links get their own explanation with 
 
 | Step | Route | Goal | Primary action | Mockup state |
 | --- | --- | --- | --- | --- |
-| 1 | `/login` | Authenticate into Spark | Sign in with email/password or OAuth (GitHub, Google) | Implemented (UI/UX Pro Max) |
+| 1 | `/login` | Authenticate into Spark; GitHub and Google buttons appear only for providers the server enables (plus a "Mock provider (dev)" button in development) and open the provider through `/api/v1/auth/oauth/<provider>/start`; `?oauth_error=` shows fixed, friendly copy (cancelled, expired link, provider error, provider email that is missing or not verified (no account is created from one), "An account with this email already exists. Sign in to it, then connect this provider in Account settings.", suspended, rate limited) | Sign in with email/password or OAuth (GitHub, Google) | Implemented (UI/UX Pro Max) |
 | 2 | `/login` (Sign out) | Terminate current session | Revoke session & clear cookie | Implemented |
-| 3 | `/signup` | Register new user account; honors an on-site `?redirect=` (for example back to `/invitations/accept`) | Submit credentials | Implemented |
-| 4 | `/forgot-password` | Initiate password recovery | Request reset token | Planned |
+| 3 | `/signup` | Register new user account; honors an on-site `?redirect=` only for `/invitations/accept`, otherwise goes to `/verify-email`; offers the same provider buttons as `/login` and shows "Your sign-up session expired. Start again." when a provider sign-up lapsed | Submit credentials | Implemented |
+| 4 | `/verify-email` | Signed-in unverified people land here from every workspace, admin, onboarding and Account page ("Check your inbox", Resend email, "Wrong email? Sign out"); the emailed `/verify-email#token=...` link confirms the address, shows "Email confirmed" and continues to `/workspace` | Open the link or resend | Implemented |
+| 5 | `/forgot-password` | Initiate password recovery; always answers "If an account exists for that email, we sent a reset link." | Request reset link | Implemented |
+| 6 | `/reset-password` | Opened from the emailed `/reset-password#token=...` link; the token is removed from the address bar; new password and confirmation (12 characters minimum); expired and used links show their own message with "Request a new link"; success goes to `/login` with "Password updated — sign in with your new password." | Set a new password | Implemented |
+| 7 | `/settings/account` | Account settings in the member app (tab beside Notifications): Password card (change, or set a first one), Sessions card (device, last active, "This device" tag, Sign out per device, "Sign out all other devices") and a Connected accounts card (Google and GitHub rows with provider email, last used, Connect and Disconnect; a status banner for `?connected=` and `?oauth_error=`; "Set a password first, then disconnect." when it is the only sign-in method). An account without a password sees "Set a password" with no current-password field | Change password, sign out devices, connect or disconnect providers | Implemented |
+| 8 | `/signup/oauth` | Opened after a provider sign-in with no matching account and a provider-verified email: avatar, the verified email with a Verified badge, editable display name (no email field), "Create account". Continues to the page the person was heading for (an invitation, for instance) or `/workspace`; an expired sign-up goes back to `/signup`; a refused sign-up (409) replaces the form with the message and a link to `/login` | Confirm the new account | Implemented |
 
 ## Journey 6: Platform governance and moderation
 
@@ -115,12 +119,12 @@ The sidebar shows only the sections the signed-in staff member's roles allow, an
 ## Delivery order
 
 1. [Implemented] Landing page showcase with interactive live previews and responsive navigation.
-2. [Implemented] `/login` with email and password. The Google and GitHub buttons are placeholders.
+2. [Implemented] `/login` with email and password, and with Google or GitHub where the server enables them; `/verify-email`, `/forgot-password`, `/reset-password` and `/settings/account`.
 3. [Implemented] Platform Governance Console at `/admin` for multi-role platform moderation (`super_admin`, `platform_admin`, `community_moderator`, `content_moderator`, `campaign_moderator`).
 4. [Implemented] Live community directory and community page (`/communities`, `/communities/[slug]`).
 5. [Implemented] Membership requests, review and member management (`/communities/[slug]/request`, `/communities/[slug]/manage`, `/w/[slug]/communities`).
 6. [Implemented] Community feed, post detail, reporting and community moderation (`/communities/[slug]`, `/communities/[slug]/posts/[postId]`, the Reports tab of `/communities/[slug]/manage`).
-7. [Implemented] Workspace, projects, planning, insights, schedule and notifications under `/w/[slug]` and `/notifications`. `/billing` and `/forgot-password` are still mockups.
+7. [Implemented] Workspace, projects, planning, insights, schedule and notifications under `/w/[slug]` and `/notifications`. `/billing` is still a mockup.
 8. Add API contracts and authorization only when the corresponding story is scheduled.
 
 ## Mock data rules

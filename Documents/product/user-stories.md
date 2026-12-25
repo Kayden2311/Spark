@@ -54,12 +54,16 @@ Each story uses: **As a** actor, **I want** goal, **so that** benefit. Acceptanc
 
 - **Actor**: Visitor
 - **Priority**: Should
-- **Status**: Mockup (OAuth buttons on `/login`; no verified backend flow)
+- **Status**: Implemented (`/login`, `/signup`, `/signup/oauth`, `GET /api/v1/auth/oauth/{provider}/start` and `/callback`, `GET` and `POST /api/v1/auth/oauth/signup`; Google and GitHub with PKCE; a dev-only mock provider stands in when `OAUTH_MOCK` is set)
 - **Story**: As a Visitor, I want to sign in with GitHub or Google so that I do not manage another password.
 - **Acceptance criteria**:
   - Given a provider account whose verified email matches an existing user, when I complete OAuth, then I am signed in to that user.
-  - Given a provider account with no match, when I complete OAuth, then an account is created only after I confirm the profile.
+  - Given a provider account with no match and an email the provider has verified, when I complete OAuth, then an account is created only after I confirm the profile, and it starts with a verified primary email.
+  - Given a provider account whose email is missing or not verified by the provider (a GitHub account with no verified primary email, a Google account with `email_verified=false`), when I complete OAuth, then no account and no pending sign-up is created and I return to `/login` with "Your email with that provider isn't verified. Verify it there (on GitHub, add a verified primary email), then try again — or sign up with email and password."
   - Given a cancelled or failed provider flow, when I return to Spark, then I see a safe error and remain signed out.
+  - Given `/login` or `/signup`, then a button appears only for each provider the server has enabled; each is a normal link to the start URL carrying a validated on-site `returnTo`, and an unknown error code shows generic copy instead of the code.
+  - Given a provider account with no match, when I confirm on `/signup/oauth`, then I see the provider, its verified email with a "Verified" badge and an editable display name; there is no email field. After "Create account" I continue to the page I was heading for (an invitation link, for instance) or `/workspace`; an expired sign-up returns to `/signup` with "Your sign-up session expired. Start again."; if the sign-up is refused (the email or provider account was taken meanwhile) the form is replaced by the message and a link to sign in.
+  - Given an existing account with the same email as the provider account (unverified, or the provider's verified address with a password-only account that cannot be linked automatically), then nothing is linked and I am told "An account with this email already exists. Sign in to it, then connect this provider in Account settings."
 
 ### US-A3: View my session and sign out
 
@@ -78,22 +82,76 @@ Each story uses: **As a** actor, **I want** goal, **so that** benefit. Acceptanc
 - **Priority**: Must
 - **Status**: Implemented (`POST /api/v1/auth/password/sign-up`, `/signup`)
 - **Story**: As a Visitor, I want to register with an email and password so that I can request membership and join workspaces.
-- **Note**: Sign-up creates the account and signs the user in; since migration `0014` it no longer creates a workspace. A new user creates one explicitly (US-E1) or joins through an invitation (US-E3). Email verification is not implemented yet (Phase 3): the typed address is the primary email, invitations are matched against it, and task-assigned, reminder and digest emails are sent to it without proof that the person owns the inbox.
+- **Note**: Sign-up creates the account and signs the user in; since migration `0014` it no longer creates a workspace. A new user creates one explicitly (US-E1) or joins through an invitation (US-E3). Since Phase 3 A1 the typed address starts unverified: the new user lands on `/verify-email` (US-A6) and the API refuses workspace and member calls until the address is confirmed. Invitations are matched against the primary email, and task-assigned, reminder and digest emails go to it.
 - **Acceptance criteria**:
-  - Given a new email and a password meeting policy, when I submit, then the account is created with an Argon2id hash and I am signed in or asked to verify the email.
-  - Given an email already registered, when I submit, then the response does not disclose that the email exists. (Not built: comes with email verification. Today the answer is `409 email_already_exists`.)
+  - Given a new email and a password meeting policy, when I submit, then the account is created with an Argon2id hash, I am signed in and I am taken to `/verify-email` (or back to the invitation I came from, which proves the address itself).
+  - Given an email already registered, when I submit, then the response does not disclose that the email exists. (Not built: sign-up still signs the person in at once, so it answers `409 email_already_exists`.)
   - Given a duplicate retry of the same request, then no second account is created.
 
 ### US-A5: Recover a forgotten password
 
 - **Actor**: Visitor
 - **Priority**: Should
-- **Status**: Planned (`/forgot-password`)
+- **Status**: Implemented (`/forgot-password`, `/reset-password`, `POST /api/v1/auth/password/forgot`, `POST /api/v1/auth/password/reset`)
 - **Story**: As a Visitor who forgot my password, I want a reset link so that I can regain access.
 - **Acceptance criteria**:
-  - Given any submitted email, when I request a reset, then the response is identical whether or not the account exists.
-  - Given a reset token, then it is expiring, single-use, and stored only as a hash.
-  - Given a successful reset, then all existing sessions for the account are revoked.
+  - Given any submitted email, when I request a reset, then the response and the screen are identical whether or not the account exists ("If an account exists for that email, we sent a reset link."); only an existing account receives an email.
+  - Given a reset token, then it is expiring (1 hour), single-use, stored only as a SHA-256 hash, and travels only in the URL fragment of the emailed link (`/reset-password#token=...`); the page removes it from the address bar and never shows or logs it.
+  - Given an expired link I see "This link has expired. Request a new one."; given a used or unknown link I see "This link was already used or isn't valid."; both offer a new link.
+  - Given a successful reset, then all existing sessions for the account are revoked, nobody is signed in, and I am sent to `/login` with "Password updated — sign in with your new password.".
+  - Given repeated requests, then the limits are 5 an hour per IP and 3 an hour per email (answered `429` with `Retry-After`), and 10 submissions per 10 minutes per IP for the reset form.
+
+### US-A6: Verify my email
+
+- **Actor**: User
+- **Priority**: Must
+- **Status**: Implemented (`/verify-email`, `POST /api/v1/auth/email-verification`, `.../confirm`, `.../invitation`)
+- **Story**: As a User, I want to confirm that I own my email address so that Spark can trust it for invitations and notifications.
+- **Acceptance criteria**:
+  - Given I have just signed up, then the worker emails a confirmation link (`/verify-email#token=...`, valid 24 hours, single use) and every workspace, admin and member page sends me to `/verify-email` ("Check your inbox") until I confirm; the API answers `403 email_unverified` before any other check, and the pages treat that answer like the flag from `GET /api/v1/me` (`user.emailVerified`).
+  - Given I open the link, then the token is removed from the address bar, my address is verified and I can continue to my workspaces; an expired or used link shows the copy of US-A5 with a way to request a new one.
+  - Given I am unverified and browse communities, then I am treated as an anonymous visitor: public communities are readable, a private community I belong to answers not-found (404) until I confirm, and any write redirects me to `/verify-email`.
+  - Given I did not receive the email, when I choose "Resend email", then a new link is sent and older ones stop working; after 3 requests an hour I see how long to wait (`429`).
+  - Given I typed the wrong address, then "Wrong email? Sign out" signs me out.
+  - Given I accept an emailed workspace invitation whose address equals my primary email, then my address is marked verified by the invitation token and I reach the workspace without visiting `/verify-email`; a different address is refused with the existing "sent to ..." message.
+  - Given an account that existed before this release and never confirmed its email, then it confirms the address the same way before it can continue.
+
+### US-A7: Change my password
+
+- **Actor**: User
+- **Priority**: Should
+- **Status**: Implemented (`/settings/account`, `POST /api/v1/auth/password/change`)
+- **Story**: As a User, I want to change my password so that I can keep my account safe.
+- **Acceptance criteria**:
+  - Given I am signed in, when I enter my current password and a new one that meets the sign-up policy (at least 12 characters, confirmed twice), then the password is changed and I see how many other devices were signed out ("Password changed. We signed out 2 other devices.").
+  - Given a wrong current password, then nothing changes and I see "Current password is incorrect."; an account without a password sets its first one by leaving the current password empty.
+  - Given a change, then every other session is revoked and fails on its next request, while this device stays signed in. Attempts are limited to 5 per 10 minutes per user.
+
+### US-A8: Manage my sessions
+
+- **Actor**: User
+- **Priority**: Should
+- **Status**: Implemented (`/settings/account`, `GET /api/v1/auth/sessions`, `DELETE /api/v1/auth/sessions/{id}`, `POST /api/v1/auth/sessions/revoke-others`)
+- **Story**: As a User, I want to see where I am signed in and sign out other devices so that I can respond to a lost laptop or an unknown login.
+- **Acceptance criteria**:
+  - Given I open Account settings, then I see each active session with its device (for example "Chrome on Windows"), when it was last active and a "This device" tag on the current one.
+  - Given another device, when I choose its "Sign out", then that session is revoked and its next request answers `401`.
+  - Given other devices, when I choose "Sign out all other devices", then all of them are revoked and I see how many; this device stays signed in.
+  - Given Account settings, then a "Connected accounts" card lists the sign-in providers (see US-A9).
+
+### US-A9: Connect and disconnect sign-in providers
+
+- **Actor**: User
+- **Priority**: Should
+- **Status**: Implemented (`/settings/account`, `GET /api/v1/auth/identities`, `DELETE /api/v1/auth/identities/{provider}`, `GET /api/v1/auth/oauth/{provider}/start?intent=link`)
+- **Story**: As a User, I want to connect Google or GitHub to my account and disconnect them later so that I choose how I sign in without losing access.
+- **Acceptance criteria**:
+  - Given Account settings, then the Connected accounts card shows one row per enabled provider with its email and when it was last used, and "Connect" or "Disconnect".
+  - Given a provider I have not connected, when I choose "Connect", then I sign in at the provider and return to Account settings with "<Provider> connected."; the address bar is cleaned afterwards.
+  - Given a provider already connected to my account, or to another Spark user, or an unverified Spark email, then I return to Account settings with a clear message and nothing changes; if the connection attempt expired or was started from another session I see "That connection attempt expired or was started from another session. Try again." on Account settings, not on the login page.
+  - Given a connected provider and another way to sign in, when I choose "Disconnect", then it is removed ("<Provider> disconnected."), other sessions started through it end and this device stays signed in.
+  - Given the provider is my only way to sign in, when I choose "Disconnect", then it stays connected and I see "Set a password first, then disconnect."
+  - Given an account without a password, then the Password card is titled "Set a password" and asks for no current password.
 
 ## Epic B: Community discovery (US-01)
 
@@ -480,7 +538,7 @@ Communities rules (product decisions of 2026-11-04, implemented in Phase 2 C1, m
   - Given the worker was down at 08:00, then the email is sent later the same local day; a run never sends for a past day, and changing my zone cannot create a second email for a date that already has one.
   - Given I have no such task, the preference is off, or the work was finished, archived or unassigned before the email was built, then nothing is sent.
   - Running the worker again sends nothing more for that day. The footer links to `/settings/notifications`.
-  - Limits: delivery is at least once (a worker that dies between sending and recording repeats the email once after five minutes), and each job sends five emails a minute, so a very large population is delivered more slowly than 08:00 and rows still unsent at the next local midnight are dropped. Addresses are unverified until Phase 3.
+  - Limits: delivery is at least once (a worker that dies between sending and recording repeats the email once after five minutes), and each job sends five emails a minute, so a very large population is delivered more slowly than 08:00 and rows still unsent at the next local midnight are dropped.
 
 ### US-F5: Get a weekly digest of each workspace
 
@@ -493,7 +551,7 @@ Communities rules (product decisions of 2026-11-04, implemented in Phase 2 C1, m
   - Given I belong to two workspaces, then I get two emails; a workspace without projects, a switched-off preference, a deactivated membership or a missing primary email sends nothing.
   - "Completed last week" counts the seven local days before that Monday and credits the person assigned to the task when it was completed (the completing actor is not recorded), listing only members who are still active. The at-risk and overdue lists cover the whole workspace, not only my own tasks.
   - A digest missed on Monday is sent later the same day; it never goes out for a past week. Running the worker again sends nothing more.
-  - Limits as in US-F4: at-least-once delivery, five emails a minute per job, unverified addresses.
+  - Limits as in US-F4: at-least-once delivery, five emails a minute per job.
 
 ## Epic G: Reporting and moderation (US-07)
 
@@ -603,7 +661,7 @@ Mentor matching, file uploads, rich realtime collaboration, AI summaries, and bi
 | US-05 | US-E4 to US-E15 | Journey 3 |
 | US-06 | US-F1 to US-F5 | Journey 3 |
 | US-07 | US-G1, US-G2, US-G3 | Journey 4 |
-| Auth and governance | US-A1 to US-A5, US-H1 to US-H4, US-I1 | Journeys 5 and 6 |
+| Auth and governance | US-A1 to US-A9, US-H1 to US-H4, US-I1 | Journeys 5 and 6 |
 
 ## Definition of done
 

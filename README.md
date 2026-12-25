@@ -45,7 +45,7 @@ pnpm --filter @spark/backend exec node --env-file=../.env --import tsx scripts/s
 
 ### Endpoints and pages
 
-- **Frontend Landing**: `http://127.0.0.1:3000`
+- **Frontend Landing**: `http://127.0.0.1:3000`. Use `http://localhost:3000` instead to try Google, GitHub or mock sign-in and the links in emails: they return to `APP_BASE_URL`, and cookies belong to one host.
 - **Sign In**: `http://127.0.0.1:3000/login`
 - **Platform Admin Console**: `http://127.0.0.1:3000/admin`
 - **Backend Health**: `http://127.0.0.1:4000/health`

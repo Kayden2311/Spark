@@ -13,6 +13,8 @@ export interface AppConfig {
   readonly redisUrl: string;
   readonly rateLimitMax: number;
   readonly rateLimitWindowMs: number;
+  /** Origin (plus optional path) of the web app, without a trailing slash; a rate-limited OAuth start redirects to its login page. */
+  readonly appBaseUrl: string;
 }
 
 /** Configuration of the auth process: only the login-only database role, never the runtime role. */
@@ -26,6 +28,17 @@ export interface AuthConfig {
   readonly redisUrl: string;
   readonly rateLimitMax: number;
   readonly rateLimitWindowMs: number;
+  /** OAuth client credentials; a provider is enabled only when both of its values are set. */
+  readonly googleClientId: string | undefined;
+  readonly googleClientSecret: string | undefined;
+  readonly githubClientId: string | undefined;
+  readonly githubClientSecret: string | undefined;
+  /** Development/test identity provider; refused in production. */
+  readonly oauthMock: boolean;
+  /** Origin (plus optional path) of the web app, without a trailing slash. */
+  readonly appBaseUrl: string;
+  /** Public origin of the API (the OAuth callback host), without a trailing slash. */
+  readonly apiBaseUrl: string;
 }
 
 /** Configuration of the background worker: only the worker database role and outbound email settings. */
@@ -172,6 +185,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     redisUrl,
     rateLimitMax: integer(env.RATE_LIMIT_MAX, 120, "RATE_LIMIT_MAX"),
     rateLimitWindowMs: integer(env.RATE_LIMIT_WINDOW_MS, 60_000, "RATE_LIMIT_WINDOW_MS"),
+    appBaseUrl: appBaseUrl(required(env, "APP_BASE_URL", production ? "" : "http://localhost:3000"), production),
   };
 }
 
@@ -207,6 +221,14 @@ export function loadAuthConfig(env: NodeJS.ProcessEnv = process.env): AuthConfig
   if (production && trustedProxies.length === 0) {
     throw new Error("AUTH_TRUSTED_PROXIES is required in production");
   }
+  const google = oauthClient(env, "GOOGLE");
+  const github = oauthClient(env, "GITHUB");
+  const oauthMock = env.OAUTH_MOCK === "1";
+  const appUrl = appBaseUrl(required(env, "APP_BASE_URL", production ? "" : "http://localhost:3000"), production);
+  // The provider redirects the browser to `${apiBaseUrl}/api/v1/auth/oauth/<provider>/callback`. The flow cookies are set on
+  // the app origin (start goes through its /api rewrite), so the callback must come back to that origin too: the default.
+  const apiUrl = env.API_BASE_URL?.trim() ? baseUrl(env.API_BASE_URL.trim(), production, "API_BASE_URL") : appUrl;
+  if (production && oauthMock) throw new Error("OAUTH_MOCK must not be enabled in production");
 
   return {
     host: env.AUTH_HOST ?? "127.0.0.1",
@@ -218,21 +240,42 @@ export function loadAuthConfig(env: NodeJS.ProcessEnv = process.env): AuthConfig
     redisUrl,
     rateLimitMax: integer(env.RATE_LIMIT_MAX, 120, "RATE_LIMIT_MAX"),
     rateLimitWindowMs: integer(env.RATE_LIMIT_WINDOW_MS, 60_000, "RATE_LIMIT_WINDOW_MS"),
+    googleClientId: google.id,
+    googleClientSecret: google.secret,
+    githubClientId: github.id,
+    githubClientSecret: github.secret,
+    oauthMock,
+    appBaseUrl: appUrl,
+    apiBaseUrl: apiUrl,
   };
 }
 
-function appBaseUrl(raw: string, production: boolean): string {
+/** Reads <PREFIX>_CLIENT_ID and _CLIENT_SECRET; setting one without the other is a configuration mistake. */
+function oauthClient(env: NodeJS.ProcessEnv, prefix: "GOOGLE" | "GITHUB"): { id: string | undefined; secret: string | undefined } {
+  const id = env[`${prefix}_CLIENT_ID`]?.trim() || undefined;
+  const secret = env[`${prefix}_CLIENT_SECRET`]?.trim() || undefined;
+  if ((id === undefined) !== (secret === undefined)) {
+    throw new Error(`${prefix}_CLIENT_ID and ${prefix}_CLIENT_SECRET must be set together`);
+  }
+  return { id, secret };
+}
+
+function baseUrl(raw: string, production: boolean, name: string): string {
   let url: URL;
   try {
     url = new URL(raw);
   } catch {
-    throw new Error("APP_BASE_URL must be a valid URL");
+    throw new Error(`${name} must be a valid URL`);
   }
   if (!["http:", "https:"].includes(url.protocol) || url.search || url.hash || url.username || url.password) {
-    throw new Error("APP_BASE_URL must be an http(s) URL without query, fragment or credentials");
+    throw new Error(`${name} must be an http(s) URL without query, fragment or credentials`);
   }
-  if (production && url.protocol !== "https:") throw new Error("APP_BASE_URL must use HTTPS in production");
+  if (production && url.protocol !== "https:") throw new Error(`${name} must use HTTPS in production`);
   return `${url.origin}${url.pathname}`.replace(/\/+$/u, "");
+}
+
+function appBaseUrl(raw: string, production: boolean): string {
+  return baseUrl(raw, production, "APP_BASE_URL");
 }
 
 function smtpUrl(raw: string, production: boolean): string {
