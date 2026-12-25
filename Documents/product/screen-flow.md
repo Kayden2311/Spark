@@ -2,7 +2,7 @@
 
 ## Purpose
 
-This document is the source of truth for the product screen sequence. Screens use hardcoded mock data until their API contract, authorization rule, and persistence are implemented.
+This document is the source of truth for the product screen sequence. The last column of each table says whether a screen is implemented or still a mockup with hardcoded data. The rules behind the screens are in [business rules](../business/).
 
 ## Design principles
 
@@ -115,15 +115,17 @@ The sidebar shows only the sections the signed-in staff member's roles allow, an
 ## Delivery order
 
 1. [Implemented] Landing page showcase with interactive live previews and responsive navigation.
-2. [Implemented] Production-ready `/login` page with the light SaaS theme, OAuth suite, and Fastify REST auth backend.
+2. [Implemented] `/login` with email and password. The Google and GitHub buttons are placeholders.
 3. [Implemented] Platform Governance Console at `/admin` for multi-role platform moderation (`super_admin`, `platform_admin`, `community_moderator`, `content_moderator`, `campaign_moderator`).
 4. [Implemented] Live community directory and community page (`/communities`, `/communities/[slug]`).
 5. [Implemented] Membership requests, review and member management (`/communities/[slug]/request`, `/communities/[slug]/manage`, `/w/[slug]/communities`).
 6. [Implemented] Community feed, post detail, reporting and community moderation (`/communities/[slug]`, `/communities/[slug]/posts/[postId]`, the Reports tab of `/communities/[slug]/manage`).
-7. Refine the existing workspace mockups (`/workspace`, `/schedule`, `/notifications`, `/billing`).
+7. [Implemented] Workspace, projects, planning, insights, schedule and notifications under `/w/[slug]` and `/notifications`. `/billing` and `/forgot-password` are still mockups.
 8. Add API contracts and authorization only when the corresponding story is scheduled.
 
 ## Mock data rules
+
+These apply only to screens still marked as mockups.
 
 - All names, counts, tasks, and activity dates are illustrative.
 - Buttons may navigate between mockup screens, but no mutation is simulated as persisted.

@@ -54,27 +54,27 @@ Role hierarchy notes: a Community Member and a Workspace Member are Users with e
 | --- | --- | --- | --- | --- |
 | UC-01 | Search communities | Visitor | US-B1, US-B2 | Implemented (`GET /api/v1/communities`, `/communities`) |
 | UC-02 | View community | Visitor | US-B3 | Implemented (`GET /api/v1/communities/{slug}`, `/communities/[slug]`) |
-| UC-03 | Sign up | Visitor | US-A4 | Planned |
+| UC-03 | Sign up | Visitor | US-A4 | Implemented without email verification (`/signup`) |
 | UC-04 | Sign in | Visitor | US-A1, US-A2 | Implemented (password), Mockup (OAuth) |
 | UC-05 | Recover password | Visitor | US-A5 | Planned |
 | UC-06 | Sign out and view session | User | US-A3 | Implemented |
 | UC-07 | Request membership | User | US-C1, US-C3 | Implemented (`POST /api/v1/communities/{communityId}/requests`, `/communities/[slug]/request`) |
-| UC-08 | Create workspace | User | US-E1 | Mockup |
+| UC-08 | Create workspace | User | US-E1 | Implemented (`/onboarding`) |
 | UC-09 | Decide membership request | Community Owner | US-C2 | Implemented (`POST /api/v1/community-requests/{requestId}/decision`, `/communities/[slug]/manage`) |
-| UC-10 | Accept workspace invitation | User | US-E3 | Planned |
+| UC-10 | Accept workspace invitation | User | US-E3 | Implemented (`/invitations/accept`) |
 | UC-11 | Read community feed | Community Member | US-D1 | Implemented (`GET /api/v1/communities/{communityId}/posts`, `GET /api/v1/posts/{postId}`, `/communities/[slug]`, `/communities/[slug]/posts/[postId]`) |
 | UC-12 | Publish post | Community Member | US-D2, US-D4 | Implemented (`POST /api/v1/communities/{communityId}/posts`, `PATCH`/`DELETE /api/v1/posts/{postId}`, `/communities/[slug]`) |
 | UC-13 | Comment on post | Community Member | US-D3 | Implemented (`POST /api/v1/posts/{postId}/comments`, `/communities/[slug]/posts/[postId]`; in-app `post_commented` notification) |
-| UC-14 | Invite workspace member | Workspace Owner | US-E2 | Planned |
-| UC-15 | Manage tasks | Workspace Member | US-E4, US-E5 | Mockup |
-| UC-16 | Read and clear notifications | User | US-F1, US-F2 | Mockup |
+| UC-14 | Invite workspace member | Workspace Owner or Admin | US-E2 | Implemented (`/w/[slug]/members`) |
+| UC-15 | Manage tasks | Workspace Member | US-E4, US-E5 | Implemented (`/w/[slug]/p/[key]`) |
+| UC-16 | Read and clear notifications | User | US-F1, US-F2 | Implemented (`/notifications`) |
 | UC-17 | Report content | Reporter | US-G1 | Implemented (`POST /api/v1/posts/{postId}/reports`, `POST /api/v1/comments/{commentId}/reports`) |
 | UC-18 | Resolve report | Content Moderator | US-G2, US-G3 | Implemented (`/admin/reports`; community owners and moderators also resolve their community's reports at `/communities/[slug]/manage`, Reports tab) |
 | UC-19 | Moderate community | Community Moderator | US-H1, US-G3 | Implemented (`/admin/communities`) |
 | UC-20 | Review sponsored campaign | Campaign Moderator | US-H2, US-G3 | Implemented (`/admin/campaigns`) |
 | UC-21 | Manage user status | Platform Admin | US-H3, US-G3 | Implemented (`/admin/users`) |
 | UC-22 | Assign platform roles | Super Admin | US-H4, US-G3 | Implemented (`/admin/users/{id}`) |
-| UC-23 | Dispatch notifications | System | US-F1 | Planned |
+| UC-23 | Dispatch notifications | System | US-F1 | Implemented (outbox and worker) |
 
 Common rule for every authenticated use case: the session is validated first; authorization is checked per resource in the application use case; failures return a safe error that does not reveal hidden resources.
 
@@ -139,7 +139,7 @@ Common rule for every authenticated use case: the session is validated first; au
 - **Alternative flows**:
   - A1: Email verification is required. The system sends a single-use expiring link and the account stays restricted until verified.
 - **Failure flows**:
-  - F1: Email already registered. The response does not disclose existence.
+  - F1: Email already registered. The response does not disclose existence. **Conflict:** the code answers `409 email_already_exists`; see [accounts](../business/accounts.md#conflicts).
   - F2: Weak password or invalid email. The system returns a validation error.
   - F3: Rate limit exceeded. The system returns `429` with `Retry-After`.
 - **Postconditions**: One user row exists per unique email, even after retries.
@@ -297,9 +297,9 @@ Common rule for every authenticated use case: the session is validated first; au
 
 ### UC-14: Invite workspace member
 
-- **Actor**: Workspace Owner
+- **Actor**: Workspace Owner or Admin
 - **Trigger**: Submits an invitation email.
-- **Preconditions**: Actor owns the workspace.
+- **Preconditions**: Actor is an owner, or an admin inviting a plain member.
 - **Main flow**:
   1. The actor enters the recipient's email.
   2. The system creates an invitation with a hashed token and an expiry.
@@ -307,8 +307,8 @@ Common rule for every authenticated use case: the session is validated first; au
 - **Alternative flows**:
   - A1: Owner revokes a pending invitation. It can no longer be accepted.
 - **Failure flows**:
-  - F1: Non-owner actor. `403`.
-  - F2: Duplicate pending invitation for the same email. The system returns the existing one.
+  - F1: Plain member, or an admin inviting an admin. `403`.
+  - F2: Duplicate pending invitation for the same email. Refused with `409 invitation_pending`; the actor can resend or revoke the first one.
 - **Business rules**: Invitations are expiring and single-use.
 
 ### UC-10: Accept workspace invitation
@@ -323,7 +323,7 @@ Common rule for every authenticated use case: the session is validated first; au
   4. The actor lands on `/workspace`.
 - **Failure flows**:
   - F1: Expired, used, or revoked. Safe error.
-  - F2: Wrong account. Refused; no information about the intended recipient is revealed.
+  - F2: Wrong account. Refused with `403 recipient_mismatch`, which shows only the masked address (`a***@domain`).
   - F3: Concurrent accepts. Exactly one succeeds.
 - **Postconditions**: One membership; invitation consumed.
 
@@ -405,7 +405,7 @@ Common rule for every authenticated use case: the session is validated first; au
   - F1: Report outside scope. `404`.
   - F2: Already resolved. Conflict.
 - **Postconditions**: A moderation record exists for every action.
-- **Implementation notes**: Platform roles are global, so a content moderator's scope is every community and F1 does not occur yet. Each resolution also writes a `spark.platform_audit_events` row. Step 4 (UC-23 event) is not built because notifications do not exist yet. Community-scoped resolution (Phase 2 C2, migration `0034`): active community owners and moderators list their community's open reports (`GET /api/v1/communities/{communityId}/reports`, one entry per reported post or comment, no reporter) on the Reports tab and decide with `POST /api/v1/posts/{postId}/moderation` or `POST /api/v1/comments/{commentId}/moderation` (`hide`, `dismiss` or `restore` with a reason of 3 to 500 characters); each affected report gets one `spark.moderation_actions` row in the same transaction, and a decision works while the community is frozen. Others get `403 insufficient_role`.
+- **Implementation notes**: Platform roles are global, so a content moderator's scope is every community and F1 does not occur yet. Each resolution also writes a `spark.platform_audit_events` row. Step 4 (UC-23 event) is not built: no notification exists for report decisions. Community-scoped resolution (Phase 2 C2, migration `0034`): active community owners and moderators list their community's open reports (`GET /api/v1/communities/{communityId}/reports`, one entry per reported post or comment, no reporter) on the Reports tab and decide with `POST /api/v1/posts/{postId}/moderation` or `POST /api/v1/comments/{commentId}/moderation` (`hide`, `dismiss` or `restore` with a reason of 3 to 500 characters); each affected report gets one `spark.moderation_actions` row in the same transaction, and a decision works while the community is frozen. Others get `403 insufficient_role`.
 
 ### UC-19: Moderate community
 
@@ -481,6 +481,5 @@ Common rule for every authenticated use case: the session is validated first; au
 
 ## Verification notes
 
-- Statuses were taken from [context.md](../context.md) and [screen-flow.md](screen-flow.md); no code or API behavior was executed to produce this document.
-- Governance use cases (UC-18 to UC-22) have `/admin` UI per screen-flow.md. Backend endpoints, authorization, and audit persistence for them were not verified.
+- Statuses were compared with the code on 2026-12-25. The rules in force, with the test behind each, are in [business rules](../business/); when a flow here differs, that file lists it under "Conflicts".
 - Post-MVP work (mentor matching, file uploads, rich realtime collaboration, AI summaries, billing upgrades) has no use cases here.

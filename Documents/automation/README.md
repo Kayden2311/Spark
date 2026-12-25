@@ -15,7 +15,7 @@ A missing command, unavailable dependency, zero-test suite where tests are requi
 3. **Merge:** merge only the tested commit after all blocking findings and required checks are resolved.
 4. **Release:** build once from trusted main, promote the same artifact, run migrations separately, and smoke-test.
 
-The current `.github/workflows/ci.yml` implements the repository quality gate. Remote CODEOWNERS, rulesets, review gates, release workflows, environments, and scheduled maintenance are proposals until configured and verified on GitHub.
+No workflow is committed: `.github/` is ignored by git and GitHub runs nothing for this repository, so the checks run only when someone runs `pnpm check`. A CI workflow, remote CODEOWNERS, rulesets, review gates, release workflows, environments, and scheduled maintenance are proposals until configured and verified on GitHub.
 
 ## Security
 
