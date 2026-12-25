@@ -59,7 +59,7 @@ pnpm check
 pnpm --filter @spark/backend test:database
 ```
 
-The quality gate runs a documentation check, linting, type checking, focused unit tests, database integration tests against real PostgreSQL roles/RLS, and production builds.
+GitHub runs the same checks on every pull request. They are a documentation check, linting, type checking, focused unit tests, database integration tests against real PostgreSQL roles/RLS, and production builds.
 
 ## Documentation
 

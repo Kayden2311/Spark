@@ -6,6 +6,7 @@ Every endpoint of the public API. The rules that all of them share (errors, `If-
 - "Versioned" means the write needs `If-Match` and answers `412 version_mismatch` with `current` when stale.
 - Writes are limited to 30 a minute per client address unless the table says otherwise. The limits on creating posts, comments and reports count per session instead.
 - An id that is unknown and an id the caller may not see give the same `404`.
+- A clash between two changes answers `503 retry_later` with `Retry-After: 1`; send the same request again.
 - `Spark_Core/backend/tests/api-docs.test.ts` fails when this list and the running API differ.
 
 ## Accounts
@@ -136,8 +137,6 @@ Read-only, for every active member. `days` is 7 to 180 UTC days ending today, 30
 
 ## Posts, comments and reports
 
-A clash between two changes answers `503 retry_later` with `Retry-After: 1`; send the same request again.
-
 | Endpoint | Purpose | Notes |
 | --- | --- | --- |
 | `GET /communities/{communityId}/posts` | Feed, newest first | 1 to 50 a page; excerpts of 400 characters |
@@ -151,8 +150,8 @@ A clash between two changes answers `503 retry_later` with `Retry-After: 1`; sen
 | `DELETE /comments/{commentId}` | Delete my comment | |
 | `POST /posts/{postId}/reports` | Report a post | 20 in 10 minutes; `201` new, `200` repeated |
 | `POST /comments/{commentId}/reports` | Report a comment | As above |
-| `GET /communities/{communityId}/reports` | Open reports of one community | Community owners and moderators; no reporter |
-| `POST /posts/{postId}/moderation` | Hide, dismiss or restore | Community owners and moderators; works while frozen |
+| `GET /communities/{communityId}/reports` | Open reports of one community | Community owners and moderators; no reporter. `target.isAuthor` marks what the caller wrote |
+| `POST /posts/{postId}/moderation` | Hide, dismiss or restore | Community owners and moderators; works while frozen. `403 own_content` for dismissing reports on one's own content, or restoring it |
 | `POST /comments/{commentId}/moderation` | Hide, dismiss or restore | As above |
 
 ## Staff
@@ -184,7 +183,7 @@ Every write needs a `reason`. Who may call what: [governance.md](../business/gov
 | `GET /admin/reports/{id}` | One report |
 | `GET /admin/reports/{id}/context` | Author and community context |
 | `GET /admin/reports/{id}/preview` | The reported content |
-| `POST /admin/reports/{id}/actions` | Hide, restore or dismiss. `restore` also works on a resolved report while staff keep the content hidden. `403 own_content` for clearing one's own content |
+| `POST /admin/reports/{id}/actions` | `hide`, `restore` (keep it) or `dismiss` an open report. `show_again` on a resolved report while staff hide the content, otherwise `409 not_hidden`. `403 own_content` for clearing one's own content |
 | `GET /admin/campaigns` | Campaigns to review |
 | `GET /admin/campaigns/{id}` | One campaign |
 | `POST /admin/campaigns/{id}/review` | Approve or reject. `403 own_workspace` for a member of the advertiser's workspace |

@@ -4,7 +4,15 @@ The pipeline protects a small production-ready MVP without turning the repositor
 
 ## Local and CI gate
 
-From `Spark_Core`, the required quality gate installs from the frozen lockfile and runs the real package scripts for linting, type checks, focused tests, production builds, and dependency auditing. Add specialized gates only when the related behavior exists.
+GitHub runs `.github/workflows/check.yml` on every pull request and on `main`. It calls the same scripts a person runs, from `Spark_Core`:
+
+| Check | Runs | Same thing by hand |
+| --- | --- | --- |
+| Code | Documentation, lint, types, tests, builds | `pnpm check` |
+| Database | Fills a database with the code before the change, upgrades it, rebuilds the demo data, tests the rules inside PostgreSQL | `pnpm --filter @spark/backend db:migrate` on a database with data, then `test:database` |
+| Dependencies | Fails on a known vulnerability of level high or critical, in development tools too | `pnpm check:dependencies` |
+
+Dependencies can turn red without a change in Spark, when a vulnerability becomes known. Update the package in its own pull request. Add specialized gates only when the related behavior exists.
 
 A missing command, unavailable dependency, zero-test suite where tests are required, cancellation, or timeout is a failure. Checks attach to the exact commit under review. Documentation-only changes may use focused documentation checks after a trustworthy classifier exists; until then, the full workflow is acceptable.
 
@@ -15,10 +23,10 @@ A missing command, unavailable dependency, zero-test suite where tests are requi
 3. **Merge:** merge only the tested commit after all blocking findings and required checks are resolved.
 4. **Release:** build once from trusted main, promote the same artifact, run migrations separately, and smoke-test.
 
-No workflow is committed: `.github/` is ignored by git and GitHub runs nothing for this repository, so the checks run only when someone runs `pnpm check`. A CI workflow, remote CODEOWNERS, rulesets, review gates, release workflows, environments, and scheduled maintenance are proposals until configured and verified on GitHub.
+Stages 1 and 2 exist. A red check does not block a merge until a ruleset requires it ([what GitHub enforces](pull-requests.md#what-github-enforces)). Remote CODEOWNERS, rulesets, review gates, release workflows, environments, and scheduled maintenance are proposals until configured and verified on GitHub.
 
 ## Security
 
 Pull-request code is untrusted. Use read-only tokens, isolated runners, commit-SHA-pinned actions, digest-pinned service images, structured inputs, and no production credentials. Never execute pull-request code in a privileged `pull_request_target` job. Store the tested SHA, tool versions, results, and sanitized failure artifacts.
 
-See [designing a change](design.md), [testing](testing.md), [code review](code-review.md), [independent review](independent-review.md), and [merging](merging.md).
+See [designing a change](design.md), [testing](testing.md), [code review](code-review.md), [independent review](independent-review.md), [pull requests](pull-requests.md), and [several agents at once](parallel-agents.md).

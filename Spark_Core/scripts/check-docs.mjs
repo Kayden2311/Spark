@@ -23,7 +23,8 @@ if (!existsSync(dictionary)) {
 }
 
 const ruleFiles = files(business, /\.md$/);
-const markdown = [dictionary, join(root, "README.md"), join(root, "Spark_Core/README.md"), ...files(join(root, "Documents"), /\.md$/)];
+const skills = files(join(root, ".claude/skills"), /spark-[\w-]+[\\/]SKILL\.md$/);
+const markdown = [dictionary, join(root, "README.md"), join(root, "Spark_Core/README.md"), ...skills, ...files(join(root, "Documents"), /\.md$/)];
 
 // 1. The dictionary stays short enough to be read in full, and leads to every rule file.
 const lines = read(dictionary).trimEnd().split("\n").length;

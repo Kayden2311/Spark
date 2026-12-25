@@ -1,8 +1,10 @@
 # Local agent and editor configuration
 .agents/
-.claude/
+.claude/*
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/spark-*/
 .codex/
-.github/
 AGENTS.md
 skills-lock.json
 
@@ -19,6 +21,7 @@ node_modules/
 
 # Build and test output
 .next/
+next-env.d.ts
 dist/
 build/
 coverage/

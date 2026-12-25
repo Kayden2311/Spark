@@ -31,9 +31,9 @@
     "@fastify/swagger": "9.8.1",
     "@node-rs/argon2": "2.2.1",
     "drizzle-orm": "0.45.2",
-    "fastify": "5.12.3",
+    "fastify": "5.12.10",
     "ioredis": "6.0.0",
-    "nodemailer": "10.0.14",
+    "nodemailer": "10.6.11",
     "pg": "8.23.0"
   },
   "devDependencies": {

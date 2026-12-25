@@ -67,7 +67,7 @@ export const USER_STATUS: Record<UserStatus, { label: string; tone: Tone }> = {
 
 export const AUDIT_ACTIONS: Record<AuditAction, { label: string; tone: Tone }> = {
   "report.hide": { label: "Hid reported content", tone: "red" },
-  "report.restore": { label: "Kept reported content", tone: "green" },
+  "report.restore": { label: "Kept reported content visible", tone: "green" },
   "report.dismiss": { label: "Dismissed report", tone: "neutral" },
   "community.feature": { label: "Featured community", tone: "blue" },
   "community.unfeature": { label: "Removed from featured", tone: "neutral" },

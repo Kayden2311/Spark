@@ -1,0 +1,91 @@
+# The same commands a person runs before pushing; see Documents/automation/README.md.
+name: Check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NEXT_TELEMETRY_DISABLED: 1
+
+defaults:
+  run:
+    working-directory: Spark_Core
+
+jobs:
+  code:
+    name: Code
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      TEST_REDIS_URL: redis://127.0.0.1:6379
+    services:
+      redis:
+        image: redis:8.2-alpine@sha256:30abb90e62f14b737010746def3ba99cc79fe19dcdb3d37b41f21fc62e7da19d
+        ports:
+          - 127.0.0.1:6379:6379
+        options: --health-cmd "redis-cli ping" --health-interval 2s --health-timeout 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm check
+
+  database:
+    name: Database
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      FILL: db:migrate db:seed db:seed:demo db:seed:workspace
+    services:
+      postgres:
+        image: postgres:18@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+        env:
+          POSTGRES_PASSWORD: checks_only
+        ports:
+          - 127.0.0.1:5432:5432
+        options: --health-cmd "pg_isready -h 127.0.0.1" --health-interval 2s --health-timeout 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/setup
+      - name: Create the roles and the database
+        run: pwsh -NoProfile -File scripts/bootstrap-local-postgres.ps1
+        env:
+          SPARK_POSTGRES_ADMIN_PASSWORD: checks_only
+      - name: Fill the database with the code before this change
+        run: |
+          git checkout --quiet HEAD^1
+          pnpm install --frozen-lockfile
+          for script in $FILL; do pnpm --filter @spark/backend "$script"; done
+          git checkout --quiet -
+          pnpm install --frozen-lockfile
+      - name: Upgrade that database
+        run: pnpm --filter @spark/backend db:migrate
+      - name: Start over with the demo data
+        run: |
+          pnpm --filter @spark/backend db:reset:local --yes
+          for script in $FILL; do pnpm --filter @spark/backend "$script"; done
+      - run: pnpm --filter @spark/backend test:database
+
+  dependencies:
+    name: Dependencies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm check:dependencies

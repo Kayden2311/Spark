@@ -1,6 +1,6 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import { mkdtemp, mkdir, readFile, readdir, writeFile, rm } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -11,6 +11,8 @@ import { DEADLINES_SQL } from "../../src/routes/workspace/schedule.js";
 
 const namespace = `spark_test_${randomUUID().replaceAll("-", "")}`;
 const journal = `${namespace}_journal`;
+// Advisory locks belong to the whole database, so each run takes its own class and several suites can run at once.
+const scheduledJobsLock = randomInt(1_000_000, 2 ** 31);
 const owner = new pg.Client({ connectionString: localConnection("MIGRATION_DATABASE_URL"), connectionTimeoutMillis: 5000 });
 const runtime = new pg.Pool({ connectionString: localConnection("DATABASE_URL"), max: 1, connectionTimeoutMillis: 5000 });
 const authRuntime = new pg.Pool({ connectionString: localConnection("AUTH_DATABASE_URL"), max: 1, connectionTimeoutMillis: 5000 });
@@ -455,7 +457,8 @@ beforeAll(async () => {
   for (const file of (await readdir(resolve("drizzle"))).filter((name) => name.endsWith(".sql"))) {
     const sql = (await readFile(resolve("drizzle", file), "utf8")).replace(/\bspark\b/gu, namespace)
       .replaceAll(`${namespace}.user_id`, "spark.user_id").replaceAll(`${namespace}.tenant_id`, "spark.tenant_id")
-      .replaceAll(`${namespace}.session_token_hash`, "spark.session_token_hash");
+      .replaceAll(`${namespace}.session_token_hash`, "spark.session_token_hash")
+      .replaceAll("advisory_xact_lock(7301,", `advisory_xact_lock(${scheduledJobsLock},`);
     await writeFile(join(folder, file), sql);
   }
   // The fixtures are written at the pre-M2 schema (through 0016) so the later migrations run over existing data.
@@ -508,7 +511,7 @@ afterAll(async () => {
     await owner.query(`DROP SCHEMA IF EXISTS "${journal}" CASCADE`);
   } finally {
     await owner.end();
-    if (folder && resolve(folder).startsWith(resolve(tmpdir()) + "\\") && folder.includes("spark-migration-test-")) await rm(folder, { recursive: true, force: true });
+    if (folder && resolve(folder).startsWith(resolve(tmpdir()) + sep) && folder.includes("spark-migration-test-")) await rm(folder, { recursive: true, force: true });
   }
 });
 
@@ -527,7 +530,7 @@ describe("Local PostgreSQL schema", () => {
     await applyMigrations(owner, folder, namespace, journal);
     await owner.query("SET ROLE spark_owner");
     const result = await owner.query(`SELECT count(*)::integer AS count FROM "${journal}".__drizzle_migrations`);
-    expect(result.rows[0].count).toBe(40);
+    expect(result.rows[0].count).toBe((await readdir(resolve("drizzle"))).filter((name) => name.endsWith(".sql")).length);
     const file = join(folder,"0001_integrity.sql"), original = await readFile(file,"utf8");
     try {
       await writeFile(file,original+"\n-- changed\n");
@@ -655,10 +658,12 @@ describe("Local PostgreSQL schema", () => {
       await owner.query(`INSERT INTO ${table("issues")} (id,tenant_id,project_id,number,title,status_id,reporter_user_id) VALUES ($1,$2,$3,501,'First',$4,$5)`,[firstIssue,tenantA,projectA,statusA,userA]);
       await owner.query(`INSERT INTO ${table("issue_events")} (tenant_id,project_id,issue_id,actor_user_id,event_type,from_version,to_version,changes) VALUES ($1,$2,$3,$4,'created',0,1,'{}')`,[tenantA,projectA,firstIssue,userA]);
       await owner.query(`INSERT INTO ${table("outbox_events")} (tenant_id,event_type,aggregate_type,aggregate_id,aggregate_version,payload) VALUES ($1,'issue.created','issue',$2,1,'{}')`,[tenantA,firstIssue]);
-      const competing = second.query(`INSERT INTO ${table("issues")} (id,tenant_id,project_id,number,title,status_id,reporter_user_id) VALUES ($1,$2,$3,502,'Second',$4,$5)`,[secondIssue,tenantA,projectA,statusA,userA]);
-      await new Promise(resolve=>setTimeout(resolve,50));
+      const secondPid = await backendPid(second);
+      // Expected before the COMMIT that causes it: a refusal nobody listens for yet fails the whole run.
+      const refused = expect(second.query(`INSERT INTO ${table("issues")} (id,tenant_id,project_id,number,title,status_id,reporter_user_id) VALUES ($1,$2,$3,502,'Second',$4,$5)`,[secondIssue,tenantA,projectA,statusA,userA])).rejects.toMatchObject({code:"23514"});
+      expect(await waitUntilBlocked(secondPid)).toBe(true);
       await owner.query("COMMIT");
-      await expect(competing).rejects.toMatchObject({code:"23514"});
+      await refused;
       await second.query("ROLLBACK");
 
     } finally { try { await second.query("ROLLBACK"); } catch {} await second.end(); }
@@ -5281,13 +5286,13 @@ describe("Scheduled emails", () => {
     const first = await connect(), second = await connect();
     try {
       await first.query("BEGIN");
-      expect((await first.query("SELECT pg_try_advisory_xact_lock(7301, hashtext('due_reminders')) AS held")).rows[0].held).toBe(true);
+      expect((await first.query(`SELECT pg_try_advisory_xact_lock(${scheduledJobsLock}, hashtext('due_reminders')) AS held`)).rows[0].held).toBe(true);
       // The lock is held elsewhere: no enumeration (A and B get no row), but the pending row is still claimed.
       const during = (await second.query(claimSql, ["due_reminders", "2026-11-03T08:00:00Z", randomUUID(), 50, 60])).rows as Claimed[];
       expect(during.filter((row) => [a.id, b.id, c.id].includes(row.user_id)).map((row) => row.user_id)).toEqual([c.id]);
       expect(await ledger([a, b], "due_reminders")).toEqual([]);
       // Another job is not blocked by this lock.
-      expect((await second.query("SELECT pg_try_advisory_xact_lock(7301, hashtext('weekly_digest')) AS free")).rows[0].free).toBe(true);
+      expect((await second.query(`SELECT pg_try_advisory_xact_lock(${scheduledJobsLock}, hashtext('weekly_digest')) AS free`)).rows[0].free).toBe(true);
       await first.query("ROLLBACK");
       // Released with the transaction: the next claim enumerates.
       const after = (await second.query(claimSql, ["due_reminders", "2026-11-03T08:00:10Z", randomUUID(), 50, 60])).rows as Claimed[];
@@ -6921,7 +6926,7 @@ describe("Community reports and moderation", () => {
     expect(await moderateContent(moderator, "post", post, "hide")).toEqual(refusedModeration("not_found"));
   });
 
-  it("forbids a moderator from dismissing reports on their own content", async () => {
+  it("keeps a moderator from clearing reports on their own content", async () => {
     const host = await hostWorkspace("Own dismiss host");
     const moderator = await account("Own dismiss moderator"), other = await account("Own dismiss other moderator"), reporter = await account("Own dismiss reporter");
     const pub = await communityFixture(host, { name: "Own Dismiss Circle" });
@@ -6932,17 +6937,28 @@ describe("Community reports and moderation", () => {
     const comment = await plantComment(host, pub, post, moderator.id);
     const postReport = (await reportContent(reporter, "post", post, "spam")).report_id;
     const commentReport = (await reportContent(reporter, "comment", comment, "spam")).report_id;
-    expect(await moderateContent(moderator, "post", post, "dismiss")).toEqual(refusedModeration("forbidden"));
-    expect(await moderateContent(moderator, "comment", comment, "dismiss")).toEqual(refusedModeration("forbidden"));
+    for (const [kind, target] of [["post", post], ["comment", comment]] as const) {
+      expect(await moderateContent(moderator, kind, target, "dismiss")).toEqual(refusedModeration("own_content"));
+      expect(await moderateContent(moderator, kind, target, "restore")).toEqual({ outcome: "unchanged", moderation_status: "visible", reports_closed: 0 });
+    }
+    const written = async (who: Account) => Object.fromEntries((await asSession(who.token, queueCall, [pub])).rows.map((row) => [row.target_kind, row.viewer_is_author]));
+    expect(await written(moderator)).toEqual({ post: true, comment: true });
+    expect(await written(other)).toEqual({ post: false, comment: false });
     expect((await reportsOn(post)).map((row) => [row.id, row.status])).toEqual([[postReport, "open"]]);
     expect((await reportsOn(comment)).map((row) => [row.id, row.status])).toEqual([[commentReport, "open"]]);
     expect(await moderationOn(post)).toEqual([]);
-    // Hide and restore of one's own content stay allowed.
-    expect((await moderateContent(moderator, "post", post, "hide")).outcome).toBe("ok");
-    expect((await moderateContent(moderator, "post", post, "restore")).outcome).toBe("ok");
-    // Another moderator can dismiss.
-    expect((await moderateContent(other, "comment", comment, "dismiss")).outcome).toBe("ok");
-    expect((await reportsOn(comment)).map((row) => row.status)).toEqual(["dismissed"]);
+    // Hiding it is fine, and resolves its reports; bringing it back is not theirs to decide.
+    expect(await moderateContent(moderator, "comment", comment, "hide")).toEqual({ outcome: "ok", moderation_status: "hidden", reports_closed: 1 });
+    expect(await moderateContent(moderator, "comment", comment, "restore")).toEqual(refusedModeration("own_content"));
+    expect(await commentRow(comment)).toMatchObject({ moderation_status: "hidden" });
+    // A report that arrives afterwards is not theirs to close by hiding it once more.
+    const late = (await reportContent(other, "comment", comment, "spam")).report_id;
+    expect(await moderateContent(moderator, "comment", comment, "hide")).toEqual({ outcome: "unchanged", moderation_status: "hidden", reports_closed: 0 });
+    expect((await reportsOn(comment)).find((row) => row.id === late)).toMatchObject({ status: "open" });
+    // Another moderator can do both.
+    expect((await moderateContent(other, "comment", comment, "restore")).outcome).toBe("ok");
+    expect((await moderateContent(other, "post", post, "dismiss")).outcome).toBe("ok");
+    expect((await reportsOn(post)).map((row) => row.status)).toEqual(["dismissed"]);
   });
 
   it("joins a public community from a pending request and closes the request", async () => {
@@ -7034,15 +7050,15 @@ describe("Community reports and moderation", () => {
     const result = await asSession(moderator.token, queueCall, [pub]);
     const columns = result.fields.map((field) => field.name);
     expect(columns).toEqual(["target_kind", "target_id", "post_id", "post_title", "excerpt", "author_name", "moderation_status", "open_reports", "reasons", "latest_details",
-      "first_reported_at", "last_reported_at"]);
+      "first_reported_at", "last_reported_at", "viewer_is_author"]);
     expect(columns.some((name) => name.includes("reporter"))).toBe(false);
     for (const who of reporters) expect(JSON.stringify(result.rows)).not.toContain(who.id);
     const timeless = (rows: Record<string, unknown>[]) => rows.map((row) => Object.fromEntries(Object.entries(row).filter(([key]) => !key.endsWith("_reported_at"))));
     expect(timeless(result.rows)).toEqual([
       { target_kind: "comment", target_id: comment, post_id: other, post_title: "Other post", excerpt: "Reported comment", author_name: "Queue author", moderation_status: "visible",
-        open_reports: "1", reasons: [{ reason: "off_topic", count: 1 }], latest_details: ["Not about the post"] },
+        open_reports: "1", reasons: [{ reason: "off_topic", count: 1 }], latest_details: ["Not about the post"], viewer_is_author: false },
       { target_kind: "post", target_id: post, post_id: post, post_title: "Reported post", excerpt: "b".repeat(400), author_name: "Queue author", moderation_status: "visible",
-        open_reports: "5", reasons: [{ reason: "spam", count: 3 }, { reason: "harassment", count: 2 }], latest_details: ["Fifth detail", "Fourth detail", "Third detail"] },
+        open_reports: "5", reasons: [{ reason: "spam", count: 3 }, { reason: "harassment", count: 2 }], latest_details: ["Fifth detail", "Fourth detail", "Third detail"], viewer_is_author: false },
     ]);
     const [newest, oldest] = result.rows as { first_reported_at: Date; last_reported_at: Date }[];
     expect(newest!.last_reported_at.getTime()).toBeGreaterThan(oldest!.last_reported_at.getTime());
@@ -7094,8 +7110,35 @@ describe("Community reports and moderation", () => {
     expect(await moderationOn(post)).toEqual([]);
     // Hiding it is fine; bringing it back again is not theirs to decide.
     expect(await decide(reports.post, "hide")).toBe("ok");
-    expect(await decide(reports.post, "restore")).toBe("own_content");
+    expect(await decide(reports.post, "show_again")).toBe("own_content");
+    // Neither is a report that arrived since, by hiding it once more.
+    const late = await report(host.owner, "post", post);
+    expect(await decide(late, "hide")).toBe("own_content");
+    expect((await reportsOn(post)).find((row) => row.id === late)).toMatchObject({ status: "open" });
     expect(await postRow(post)).toMatchObject({ moderation_status: "hidden_by_staff", version: 2 });
+  });
+
+  it("keeps staff from closing reports on their own content that the community hid", async () => {
+    const { host, staff, moderator, community, decide, report } = await staffDecisions("Own hidden content");
+    const post = await plantPost(host, community, staff.id), comment = await plantComment(host, community, post, staff.id);
+    await owner.query("SET ROLE spark_owner");
+    await owner.query(`UPDATE ${table("community_memberships")} SET role='moderator' WHERE community_id=$1 AND user_id=$2`, [community, staff.id]);
+    // Once as the moderator who wrote it, once by another moderator.
+    expect((await moderateContent(staff, "comment", comment, "hide")).outcome).toBe("ok");
+    expect((await moderateContent(moderator, "post", post, "hide")).outcome).toBe("ok");
+    for (const [kind, target] of [["comment", comment], ["post", post]] as const) {
+      const late = await report(host.owner, kind, target);
+      expect(await decide(late, "hide")).toBe("own_content");
+      expect((await reportsOn(target)).find((row) => row.id === late)).toMatchObject({ status: "open" });
+    }
+    expect(await postRow(post)).toMatchObject({ moderation_status: "hidden", version: 2 });
+    // Another staff member still can.
+    const other = await account("Other decision staff");
+    await owner.query("SET ROLE spark_owner");
+    await owner.query(`INSERT INTO ${table("platform_role_assignments")} (user_id,role,granted_by_user_id) VALUES ($1,'content_moderator',$1)`, [other.id]);
+    const open = (await reportsOn(post)).find((row) => row.status === "open")!;
+    expect(await decide(open.id, "hide", other)).toBe("ok");
+    expect(await postRow(post)).toMatchObject({ moderation_status: "hidden_by_staff" });
   });
 
   it("closes every open report when staff hide content", async () => {
@@ -7124,19 +7167,44 @@ describe("Community reports and moderation", () => {
       for (const who of [moderator, host.owner]) expect(await moderateContent(who, kind, target, "restore")).toEqual(refusedModeration("hidden_by_staff"));
       expect(await moderateContent(moderator, kind, target, "hide")).toEqual({ outcome: "unchanged", moderation_status: "hidden_by_staff", reports_closed: 0 });
       expect(await row(target)).toMatchObject({ moderation_status: "hidden_by_staff", version: 2 });
-      expect(await decide(id, "dismiss_report")).toBe("already_closed");
-      expect(await decide(id, "restore")).toBe("ok");
+      // A colleague whose page still shows the open report cannot undo the decision by accident.
+      for (const stale of ["dismiss_report", "restore", "hide"]) expect(await decide(id, stale)).toBe("already_closed");
+      expect(await decide(id, "show_again")).toBe("ok");
       expect(await row(target)).toMatchObject({ moderation_status: "visible", version: 3 });
       expect((await reportsOn(target))[0]).toMatchObject({ status: "resolved" });
       expect((await moderationOn(target)).map((entry) => [entry.report_id, entry.action])).toEqual([[id, "hide"], [id, "restore"]]);
       expect((await auditOf(id)).map((entry) => [entry.action, entry.metadata.reportsClosed])).toEqual([["report.hide", 1], ["report.restore", 0]]);
-      expect(await decide(id, "restore")).toBe("already_closed");
+      expect(await decide(id, "show_again")).toBe("not_hidden");
     }
     // What the community hides stays the community's decision.
     const own = await plantPost(host, community, author.id), closed = await report(reporters[0], "post", own);
     expect((await moderateContent(moderator, "post", own, "hide")).outcome).toBe("ok");
-    expect(await decide(closed, "restore")).toBe("already_closed");
+    expect(await decide(closed, "show_again")).toBe("not_hidden");
     expect(await moderateContent(moderator, "post", own, "restore")).toEqual({ outcome: "ok", moderation_status: "visible", reports_closed: 0 });
+  });
+
+  it("lets a staff decision wait for the community before it holds the content", async () => {
+    const { host, staff, author, reporters, community, report } = await staffDecisions("Lock order");
+    const post = await plantPost(host, community, author.id), id = await report(reporters[0], "post", post);
+    const deciding = new pg.Client({ connectionString: localConnection("DATABASE_URL"), connectionTimeoutMillis: 5000 });
+    await deciding.connect();
+    await owner.query("SET ROLE spark_owner");
+    try {
+      await owner.query("BEGIN");
+      await owner.query(`SELECT 1 FROM ${table("communities")} WHERE id=$1 FOR UPDATE`, [community]);
+      await deciding.query("BEGIN");
+      await deciding.query("SELECT set_config('spark.session_token_hash',$1,true)", [staff.token.toString("hex")]);
+      const pid = await backendPid(deciding);
+      const refused = expect(deciding.query(`SELECT ${fn("staff_resolve_report")}($1,'hide','Checked by staff')`, [id])).rejects.toMatchObject({ code: "42501" });
+      expect(await waitUntilBlocked(pid)).toBe(true);
+      // Holding the post here is what made decisions deadlock with people joining and leaving.
+      expect((await owner.query(`SELECT 1 FROM ${table("posts")} WHERE id=$1 FOR UPDATE NOWAIT`, [post])).rowCount).toBe(1);
+      // A role revoked during the wait is a missing role.
+      await owner.query(`UPDATE ${table("platform_role_assignments")} SET revoked_at=now() WHERE user_id=$1`, [staff.id]);
+      await owner.query("COMMIT");
+      await refused;
+    } finally { await owner.query("ROLLBACK"); await deciding.end(); }
+    expect(await postRow(post)).toMatchObject({ moderation_status: "visible" });
   });
 
   it("marks content that staff had hidden before 0039", async () => {

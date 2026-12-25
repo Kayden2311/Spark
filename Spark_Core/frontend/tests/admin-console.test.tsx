@@ -190,7 +190,7 @@ describe("reports queue", () => {
     await userEvent.type(within(dialog).getByRole("textbox", { name: /reason/i }), "Hidden by mistake");
     await userEvent.click(within(dialog).getByRole("button", { name: "Show again" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(requests.find((r) => r.method === "POST")).toEqual({ url: "/api/v1/admin/reports/r1/actions", method: "POST", body: { action: "restore", reason: "Hidden by mistake" } });
+    expect(requests.find((r) => r.method === "POST")).toEqual({ url: "/api/v1/admin/reports/r1/actions", method: "POST", body: { action: "show_again", reason: "Hidden by mistake" } });
     // The report stays in the resolved list; only its content changed.
     expect(within(pane).getByText("Content visible")).toBeInTheDocument();
     expect(within(pane).queryByRole("button", { name: /^Show again/u })).not.toBeInTheDocument();

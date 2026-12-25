@@ -144,7 +144,8 @@ describe("/w/[slug] guard", () => {
     mockApi({ "GET /api/v1/workspaces/by-slug/northstar-labs": json(workspace) });
     render(<WorkspaceLayout><p>Inside</p></WorkspaceLayout>);
     expect(await screen.findByText("Inside")).toBeInTheDocument();
-    expect(window.localStorage.getItem(LAST_KEY)).toBe("northstar-labs");
+    // Remembered by an effect, which can run just after the text is on the page.
+    await waitFor(() => expect(window.localStorage.getItem(LAST_KEY)).toBe("northstar-labs"));
     const nav = screen.getByRole("navigation", { name: "Workspace navigation" });
     expect(within(nav).getByRole("link", { name: "Home" })).toHaveAttribute("href", "/w/northstar-labs");
     expect(within(nav).getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");

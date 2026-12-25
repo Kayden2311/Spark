@@ -401,11 +401,13 @@ describe("More actions menu", () => {
     await userEvent.click(screen.getByRole("menuitem", { name: "Restore" }));
     expect(onModerate).toHaveBeenLastCalledWith("restore");
 
-    // What Spark staff hid is not the community's to restore.
-    rerender(<ContentMenu moderation="hidden_by_staff" onModerate={onModerate} viewer={viewer({ ...AUTHOR, canModerate: true })} onDelete={vi.fn()} />);
-    await open();
-    expect(items()).toEqual(["Delete"]);
-    await userEvent.keyboard("{Escape}");
+    // What Spark staff hid is not the community's to restore, and what a moderator wrote is not theirs to restore.
+    for (const [moderation, isAuthor] of [["hidden_by_staff", false], ["hidden", true]] as const) {
+      rerender(<ContentMenu moderation={moderation} onModerate={onModerate} viewer={viewer({ isAuthor, canDelete: true, canReport: false, canModerate: true })} onDelete={vi.fn()} />);
+      await open();
+      expect(items()).toEqual(["Delete"]);
+      await userEvent.keyboard("{Escape}");
+    }
 
     rerender(<ContentMenu moderation="visible" onModerate={onModerate} viewer={viewer({ canReport: false })} />);
     expect(screen.queryByRole("button", { name: /^More actions/u })).not.toBeInTheDocument();

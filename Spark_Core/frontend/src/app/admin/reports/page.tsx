@@ -25,7 +25,7 @@ type ReportAction = "hide" | "keep" | "dismiss" | "show";
 
 interface ActionCopy {
   /** What the API calls it. */
-  sends: "hide" | "restore" | "dismiss";
+  sends: "hide" | "restore" | "dismiss" | "show_again";
   key: string;
   button: string;
   buttonClass: string;
@@ -75,15 +75,15 @@ const ACTIONS: Record<ReportAction, ActionCopy> = {
     templates: ["Not a policy violation.", "Duplicate of a report already handled.", "Not enough detail to act on."],
   },
   show: {
-    sends: "restore",
+    sends: "show_again",
     key: "e",
     button: "Show again",
     buttonClass: "admBtnSecondary",
     label: "Show again",
     title: "Show this content again?",
-    description: "Members see the content again. The report stays resolved.",
+    description: "Staff no longer hide it. Members see it again, unless its author deleted it or the post it belongs to is hidden. The report stays resolved.",
     tone: "primary",
-    done: "Content is visible again.",
+    done: "Staff no longer hide this content.",
     templates: ["Reviewed again: within the community guidelines.", "Hidden by mistake."],
   },
 };

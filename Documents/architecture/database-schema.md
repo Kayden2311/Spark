@@ -371,7 +371,7 @@ Reporting a post or comment, moderating it with a record, and the per-community 
 - **Locks.** As in `0033`: host workspace and community `FOR SHARE`, post, comment, reports. A report takes the post and comment `FOR SHARE` (reports do not serialize with each other, and the partial unique indexes make one reporter's report idempotent); a moderation takes them `FOR UPDATE`.
 - **Functions** (definers, `spark_app` only).
   - `ws_report_content(kind, target, reason, details)` → `reported | already_reported | not_found | own_content` with `report_id`. Needs read access, not membership; frozen communities can still be reported. Details are trimmed, at most 1,000, blank stored as NULL (`Invalid report target|reason|details`). A reporter with an open or reviewing report on the target gets that report's id back.
-  - `ws_moderate_content(kind, target, action, reason)` → `ok | unchanged | not_found | forbidden`. Community owners and moderators only; works while frozen; reason trimmed 3-500 (`Invalid moderation action|reason`). `hide` sets the status to `hidden` and resolves every open report with one `hide` record each (or one record without a report); `dismiss` dismisses every open report (`dismiss_report` records); `restore` sets `visible` and never closes reports. A status change bumps `version` and never sets `edited_at`. `0038` makes `dismiss` on the actor's own content `forbidden`.
+  - `ws_moderate_content(kind, target, action, reason)` → `ok | unchanged | not_found | forbidden`. Community owners and moderators only; works while frozen; reason trimmed 3-500 (`Invalid moderation action|reason`). `hide` sets the status to `hidden` and resolves every open report with one `hide` record each (or one record without a report); `dismiss` dismisses every open report (`dismiss_report` records); `restore` sets `visible` and never closes reports. A status change bumps `version` and never sets `edited_at`. `dismiss` and `restore` of the actor's own content answer `own_content` (`0041`).
   - `community_report_queue(community)`: the open and reviewing reports for owners and moderators, one row per target, newest first, at most 100, with `reasons [{reason, count}]` and up to three `latest_details`. Never returns a reporter. An invisible community raises `P0002 Community not found` (a hidden community for a non-member who does not manage it); a visible one the viewer does not moderate raises `42501 Community access denied`.
 
 ## Community leftovers (`0035_community_fixes.sql`)
@@ -398,7 +398,7 @@ Fixes to `0034`, `CREATE OR REPLACE` with unchanged signatures.
 ## C2 final review fixes (`0038_c2_final_fixes.sql`)
 
 - **Body checks validated.** `posts_body_length` and `post_comments_body_length` (`0032`, created `NOT VALID`) are `VALIDATE`d. A `NOT VALID` check is still enforced on every `UPDATE`, so a legacy blank or oversized body would block the author's delete, `ws_moderate_content` and `staff_resolve_report` (`23514`); the migration fails, naming the table, if a violating row exists instead of forcing it.
-- **`ws_moderate_content`** (`CREATE OR REPLACE` from the `0034` body, signature unchanged): `dismiss` answers `forbidden` when the target's author is the actor, so a moderator cannot clear reports on their own content (another moderator can). `hide` and `restore` of one's own content stay allowed.
+- **`ws_moderate_content`** (`CREATE OR REPLACE` from the `0034` body, signature unchanged): `dismiss` answers `forbidden` when the target's author is the actor, so a moderator cannot clear reports on their own content (another moderator can). `hide` and `restore` of one's own content stay allowed (`0041` changes both answers).
 - **`ws_join_community`** is unchanged: a public, unfrozen community joins an actor with a pending request and sets that request to `withdrawn` (the case of a private community made public while frozen).
 
 ## Staff decisions (`0039_staff_decisions.sql`)
@@ -410,6 +410,18 @@ The rules are GOV-9 to GOV-12 in [governance](../business/governance.md). Signat
 - **`ws_moderate_content`** gains the outcome `hidden_by_staff`, for `restore` of what staff hid. `hide` on such content still resolves its open reports and leaves the status alone.
 - **`staff_review_campaign`** gains `own_workspace`, for a reviewer with an active or suspended membership in the campaign's workspace.
 - **`staff_report_context`** and **`staff_user_risk`** count both kinds of hidden content.
+
+`0040_staff_show_again.sql` replaces `staff_resolve_report` after an independent review of `0039`:
+
+- **`show_again`** is an action of its own, for a resolved report while staff hide its content; anything else answers the new outcome `not_hidden`. `restore` is for open reports again, so a colleague's old page cannot undo a decision to hide (`already_closed`). Both are recorded as `restore`.
+- **Lock order** is workspace, community, post, comment, report, the same as `lock_community_content`. Before, decisions deadlocked with people joining and leaving the community.
+- **The role is checked again** after the locks, so a role revoked meanwhile is `42501` and not a failed insert.
+- **`own_content`** also answers `hide` of the actor's own content that is hidden already, by staff or by the community: it would only close reports.
+
+`0041_own_content_moderation.sql` (CNT-10 in [content](../business/content.md)):
+
+- **`ws_moderate_content`** answers the new outcome `own_content` for `dismiss` of the actor's own content (before: `forbidden`) and for `restore` of it while hidden (before: allowed, so hiding and restoring cleared the reports). `hide` of one's own hidden content is `unchanged` and leaves reports open.
+- **`community_report_queue`** gains the column `viewer_is_author`. It is dropped and created again, because its result changes.
 
 ## Scope and assumptions
 

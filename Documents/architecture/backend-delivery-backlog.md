@@ -34,7 +34,7 @@ None are open. A disagreement between two rules, or between a document and the c
 - **Schedule:** reminders before an event and email about events.
 - **Notifications:** real-time push (check authorization again for every connection and event), unsubscribe links, bounce handling.
 - **Communities:** attachments, reactions, archiving by the community itself.
-- **Operations:** a cleanup job for `scheduled_emails`, `email_deliveries` and old notifications; email idempotency keys with the provider; a CI workflow; the [hosting checklist](../deployment/hosting-checklist.md).
+- **Operations:** a cleanup job for `scheduled_emails`, `email_deliveries` and old notifications; email idempotency keys with the provider; a ruleset on `main` that requires the [checks](../automation/pull-requests.md#what-github-enforces); the [hosting checklist](../deployment/hosting-checklist.md).
 
 ## Billing and sponsored campaigns
 

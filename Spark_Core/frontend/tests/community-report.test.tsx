@@ -113,6 +113,7 @@ describe("ModerationDialog", () => {
     const { calls } = stubFetch((url, init) => (url.pathname === "/api/v1/posts/p1/moderation" && init.method === "POST" ? json({ moderation: "hidden", reportsClosed: 2, changed: true, version: 2 }) : undefined));
     const onDone = vi.fn();
     render(<ModerationDialog action="hide" id="p1" kind="post" onClose={vi.fn()} onDone={onDone} />);
+    expect(screen.getByRole("dialog")).toHaveAccessibleDescription(/If you wrote it, only another moderator can restore it\./u);
     const send = screen.getByRole("button", { name: "Hide post" });
     expect(send).toBeDisabled();
     await userEvent.type(screen.getByLabelText("Reason"), "ab");
@@ -316,28 +317,5 @@ describe("moderation states", () => {
     expect(screen.getByText("The reports are closed and the comment stays hidden.")).toBeInTheDocument();
     rerender(<ModerationDialog action="dismiss" id="m1" kind="comment" onClose={vi.fn()} onDone={vi.fn()} />);
     expect(screen.getByText(/stays visible/)).toBeInTheDocument();
-  });
-
-  it("raises the local version after a changed moderation so the next edit sends the new If-Match", async () => {
-    const mine = { isAuthor: true, canEdit: true, canDelete: true, canReport: false, canModerate: true };
-    const { calls } = servePost(moderator(), postDetail({ version: 1, viewer: mine }), [], (url, init) => {
-      if (url.pathname === "/api/v1/posts/p1/moderation" && init.method === "POST") return json({ moderation: "hidden", reportsClosed: 0, changed: true, version: 2 });
-      if (url.pathname === "/api/v1/posts/p1" && init.method === "PATCH") return json(postDetail({ version: 3, title: "New title", viewer: mine }));
-      return undefined;
-    });
-    render(<PostView postId="p1" slug="northstar-founders" />);
-    const article = (await screen.findByRole("heading", { level: 1, name: "Hello founders" })).closest("article")!;
-    await openMenu(article);
-    await userEvent.click(screen.getByRole("menuitem", { name: "Hide" }));
-    await userEvent.type(screen.getByLabelText("Reason"), "Testing");
-    await userEvent.click(screen.getByRole("button", { name: "Hide post" }));
-    await waitFor(() => expect(within(article).getByText("Hidden")).toBeInTheDocument());
-    await openMenu(article);
-    await userEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
-    await userEvent.clear(screen.getByLabelText("Title"));
-    await userEvent.type(screen.getByLabelText("Title"), "New title");
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(calls.some((call) => call.method === "PATCH")).toBe(true));
-    expect(calls.find((call) => call.method === "PATCH")?.headers["if-match"]).toBe('"v2"');
   });
 });

@@ -1,6 +1,10 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 
+import { readMigrations } from "../scripts/database-support.js";
 import { STAFF_INPUT_ERRORS } from "../src/routes/admin/guard.js";
 import { WRITE_OUTCOMES } from "../src/routes/outcomes.js";
 import { MEMBER_INPUT_ERRORS } from "../src/routes/workspace/guard.js";
@@ -88,4 +92,17 @@ it("reads the answer of every writing function through answers()", () => {
     return [...new Set(functionsNamedIn(text))].filter((name) => name in WRITE_OUTCOMES && !text.includes(`answers("${name}"`)).map((name) => `${file}: ${name}`);
   });
   expect(missing).toEqual([]);
+});
+
+it("refuses a migration that is not newer than the one before it", () => {
+  const folder = mkdtempSync(join(tmpdir(), "spark-journal-test-"));
+  try {
+    cpSync(fileURLToPath(MIGRATIONS), folder, { recursive: true });
+    const file = join(folder, "meta/_journal.json");
+    const journal = JSON.parse(readFileSync(file, "utf8")) as { entries: { when: number }[] };
+    expect(readMigrations(folder)).toHaveLength(journal.entries.length);
+    journal.entries.at(-1)!.when = journal.entries.at(-2)!.when;
+    writeFileSync(file, JSON.stringify(journal));
+    expect(() => readMigrations(folder)).toThrow("is not newer than the one before it");
+  } finally { rmSync(folder, { recursive: true }); }
 });

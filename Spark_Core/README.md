@@ -91,4 +91,8 @@ pnpm check
 pnpm --filter @spark/backend test:database
 ```
  
-These commands run every check there is: the documentation check, lint, type checking, focused unit tests, PostgreSQL RLS / role database tests, and production builds.
+These commands run the documentation check, lint, type checking, focused unit tests, production builds, and the PostgreSQL RLS / role database tests. `pnpm check:dependencies` looks for known vulnerabilities. GitHub runs all of them on every pull request ([automation](../Documents/automation/README.md)).
+
+## More than one copy at a time
+
+`node scripts/lane.mjs <1-9>` inside a git worktree gives it its own ports and dependencies: lane 1 is web 3010, API 4010 and auth 4110. The database, Redis and Mailpit stay shared. See [several agents at once](../Documents/automation/parallel-agents.md).

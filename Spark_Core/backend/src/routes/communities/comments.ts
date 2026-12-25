@@ -29,7 +29,6 @@ import {
   readContent,
   readKey,
   readPostRow,
-  runWrite,
   toComment,
   type CommentRow,
 } from "./content.js";
@@ -102,7 +101,7 @@ export function registerCommentRoutes(app: FastifyInstance, pool: Pool, guard: M
       if (key === undefined) return reply;
       const { body } = request;
       const hash = requestHash(body);
-      const result = await runWrite(guard, request, reply, member, async (client) => {
+      const result = await guard.run(request, reply, member, async (client) => {
         const created = await client.query<{ outcome: string; comment_id: string | null }>(
           "SELECT outcome, comment_id FROM spark.ws_create_comment($1::uuid, $2, $3, $4)",
           [request.params.postId, body.body, key, hash],
@@ -138,7 +137,7 @@ export function registerCommentRoutes(app: FastifyInstance, pool: Pool, guard: M
       const expected = requireVersion(request, reply);
       if (expected === undefined) return reply;
       const { commentId } = request.params;
-      const result = await runWrite(guard, request, reply, member, async (client) => {
+      const result = await guard.run(request, reply, member, async (client) => {
         const updated = await client.query<{ outcome: string }>(
           "SELECT outcome FROM spark.ws_update_comment($1::uuid, $2::integer, $3)",
           [commentId, expected, request.body.body],
@@ -163,7 +162,7 @@ export function registerCommentRoutes(app: FastifyInstance, pool: Pool, guard: M
     async (request, reply) => {
       const member = await guard.authenticate(request, reply);
       if (!member) return reply;
-      const outcome = await runWrite(guard, request, reply, member, async (client) =>
+      const outcome = await guard.run(request, reply, member, async (client) =>
         (await client.query<{ outcome: string }>("SELECT spark.ws_delete_comment($1::uuid) AS outcome", [request.params.commentId])).rows[0]?.outcome);
       if (reply.sent) return reply;
       const { refused } = deleteAnswer(outcome);

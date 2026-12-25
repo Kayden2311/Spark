@@ -141,6 +141,7 @@ describe("admin outcome mapping", () => {
     ["report", { method: "POST", url: `/api/v1/admin/reports/${target}/actions`, payload: { action: "hide", reason } }, "staff_resolve_report", "not_found", 404, "report_not_found"],
     ["report", { method: "POST", url: `/api/v1/admin/reports/${target}/actions`, payload: { action: "hide", reason } }, "staff_resolve_report", "already_closed", 409, "report_already_closed"],
     ["report", { method: "POST", url: `/api/v1/admin/reports/${target}/actions`, payload: { action: "restore", reason } }, "staff_resolve_report", "own_content", 403, "own_content"],
+    ["report", { method: "POST", url: `/api/v1/admin/reports/${target}/actions`, payload: { action: "show_again", reason } }, "staff_resolve_report", "not_hidden", 409, "not_hidden"],
     ["community", { method: "POST", url: `/api/v1/admin/communities/${target}/actions`, payload: { action: "feature", reason } }, "staff_moderate_community", "ok", 200],
     ["community", { method: "POST", url: `/api/v1/admin/communities/${target}/actions`, payload: { action: "feature", reason } }, "staff_moderate_community", "invalid_transition", 409, "invalid_transition"],
     ["community", { method: "POST", url: `/api/v1/admin/communities/${target}/actions`, payload: { action: "feature", reason } }, "staff_moderate_community", "not_found", 404, "community_not_found"],
@@ -178,6 +179,13 @@ describe("admin outcome mapping", () => {
       expect((await call(["super_admin"], request, [[fn, () => []]])).response.statusCode).toBe(500);
     },
   );
+
+  it.each(["40001", "40P01"])("answers 503 retry_later when two decisions collide (%s)", async (code) => {
+    const { response } = await call(["super_admin"], cases[0]![1], [["staff_resolve_report", () => { throw Object.assign(new Error("deadlock detected"), { code }); }]]);
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toMatchObject({ code: "retry_later" });
+    expect(response.headers).toMatchObject({ "retry-after": "1", "cache-control": "private, no-store" });
+  });
 
   it("passes the report dismissal through under its database name", async () => {
     const { calls } = await call(["content_moderator"], cases[0]![1], [["staff_resolve_report", () => [{ outcome: "ok" }]]]);

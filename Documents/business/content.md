@@ -22,9 +22,12 @@ Stories: US-D1 to US-D4, US-G1 to US-G3. Decisions by Spark staff: [governance.m
 | CNT-7 | Community moderators never see who reported. Only Spark staff do. | `community_report_queue` | "lists the community report queue without reporters" |
 | CNT-8 | A moderator hides, restores or dismisses with a reason of 3 to 500 characters, and every decision leaves a record. | `ws_moderate_content` | "moderates community content with a record" |
 | CNT-9 | Hiding resolves all open reports on that content. Restoring does not reopen or close any. | `ws_moderate_content` | "moderates community content with a record" |
-| CNT-10 | A community moderator cannot dismiss reports about their own content. | `ws_moderate_content` | "forbids a moderator from dismissing reports on their own content" |
+| CNT-10 | A community moderator does not dismiss reports about their own content or restore it. Another moderator decides. Hiding it themselves is fine, once: reports that arrive afterwards stay open. | `ws_moderate_content`, `own_content` | "keeps a moderator from clearing reports on their own content" |
 | CNT-11 | Limits per session in 10 minutes: 10 posts, 30 comments, 20 reports. | `memberRateKey` | "keys on the session token hash and falls back to the address" |
+
+CNT-10 was extended to restoring on 2026-12-25, also for content hidden before that. In a community with a single moderator, what that person hid of their own stays hidden until there is a second one.
 
 ## Not built
 
+- Telling the other moderators that someone hid their own reported content. Its reports leave the queue, and the post shows only that it is hidden, not by whom or why.
 - Attachments (`post_attachments`, `media_assets`) and reactions (`post_reactions`) have tables but no feature.
