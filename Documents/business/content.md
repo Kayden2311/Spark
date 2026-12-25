@@ -22,12 +22,10 @@ Stories: US-D1 to US-D4, US-G1 to US-G3. Decisions by Spark staff: [governance.m
 | CNT-7 | Community moderators never see who reported. Only Spark staff do. | `community_report_queue` | "lists the community report queue without reporters" |
 | CNT-8 | A moderator hides, restores or dismisses with a reason of 3 to 500 characters, and every decision leaves a record. | `ws_moderate_content` | "moderates community content with a record" |
 | CNT-9 | Hiding resolves all open reports on that content. Restoring does not reopen or close any. | `ws_moderate_content` | "moderates community content with a record" |
-| CNT-10 | A community moderator cannot dismiss reports about their own content. | `ws_moderate_content` | "forbids a moderator from dismissing reports on their own content" |
+| CNT-10 | A community moderator does not dismiss reports about their own content or restore it. Another moderator decides. Hiding it themselves is fine. | `ws_moderate_content`, `own_content` | "keeps a moderator from clearing reports on their own content" |
 | CNT-11 | Limits per session in 10 minutes: 10 posts, 30 comments, 20 reports. | `memberRateKey` | "keys on the session token hash and falls back to the address" |
 
-## Conflicts
-
-- **Clearing reports on one's own content by hiding it.** CNT-10, and GOV-9 in [governance.md](governance.md), say that somebody else decides. A community moderator, or staff who also moderate that community, can still hide their own content, which resolves its reports, and then restore it: the content is visible again and no report is open. The design allowed restoring one's own content on purpose. Found by an independent review on 2026-12-25; the code is unchanged until a person decides.
+CNT-10 was extended to restoring on 2026-12-25. In a community with a single moderator, what that person hid of their own stays hidden until there is a second one.
 
 ## Not built
 

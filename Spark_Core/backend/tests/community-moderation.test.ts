@@ -192,6 +192,12 @@ describe("POST /posts/{id}/moderation and /comments/{id}/moderation", () => {
     expect(response.json()).toMatchObject({ code: "hidden_by_staff", detail: "Spark staff hid this, so only they can show it again." });
   });
 
+  it("answers 403 own_content when a moderator decides about their own content", async () => {
+    const { response } = await send({ method: "POST", url: postModeration, payload: { action: "restore", reason: "because" } }, [moderate("own_content", null, null)]);
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toMatchObject({ code: "own_content", detail: "You wrote this, so another moderator has to decide. You can still hide it." });
+  });
+
   it.each([[postModeration, "post_not_found"], [commentModeration, "comment_not_found"]])("answers 404 for %s", async (url, code) => {
     const { response } = await send({ method: "POST", url, payload: { action: "dismiss", reason: "because" } }, [moderate("not_found", null, null)]);
     expect(response.statusCode).toBe(404);
@@ -199,7 +205,7 @@ describe("POST /posts/{id}/moderation and /comments/{id}/moderation", () => {
   });
 
   it("answers 500 for an outcome outside the closed set", async () => {
-    const { response } = await send({ method: "POST", url: postModeration, payload: { action: "hide", reason: "because" } }, [moderate("own_content", "visible")]);
+    const { response } = await send({ method: "POST", url: postModeration, payload: { action: "hide", reason: "because" } }, [moderate("surprise", "visible")]);
     expect(response.statusCode).toBe(500);
     expect(response.headers["cache-control"]).toBe("private, no-store");
   });

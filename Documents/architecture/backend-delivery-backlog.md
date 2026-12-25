@@ -25,9 +25,7 @@ Requirements: link a provider by its subject, never by email alone; strict redir
 
 ## Decisions needed first
 
-A disagreement between two rules, or between a document and the code, goes under "Conflicts" in the domain file of the [business rules](../business/) and is listed here.
-
-- May a moderator restore their own content? See [content](../business/content.md#conflicts).
+None are open. A disagreement between two rules, or between a document and the code, goes under "Conflicts" in the domain file of the [business rules](../business/) and is listed here.
 
 ## Later, by area
 

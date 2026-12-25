@@ -8,7 +8,7 @@ export type ModerateAction = "hide" | "restore";
 
 interface ContentMenuProps {
   viewer: ContentViewer;
-  /** The moderator item reads Hide or Restore, and is left out while Spark staff keep the item hidden. */
+  /** The moderator item reads Hide or Restore. Restore is left out for the author, and for what Spark staff hid. */
   moderation: Moderation;
   onEdit?: () => void;
   onDelete?: () => void;
@@ -40,9 +40,9 @@ export function ContentMenu({ viewer, moderation, onEdit, onDelete, onReport, on
   if (viewer.canDelete && onDelete) items.push({ label: "Delete", run: onDelete });
   if (viewer.canReport && !viewer.reported && onReport) items.push({ label: "Report", run: onReport });
   if (viewer.reported && onReport) items.push({ label: REPORTED_LABEL, run: () => undefined, disabled: true });
-  if (viewer.canModerate && onModerate && moderation !== "hidden_by_staff") {
-    const action: ModerateAction = moderation === "hidden" ? "restore" : "hide";
-    items.push({ label: action === "restore" ? "Restore" : "Hide", run: () => onModerate(action) });
+  if (viewer.canModerate && onModerate) {
+    if (moderation === "visible") items.push({ label: "Hide", run: () => onModerate("hide") });
+    else if (moderation === "hidden" && !viewer.isAuthor) items.push({ label: "Restore", run: () => onModerate("restore") });
   }
   const visible = items.length > 0;
 

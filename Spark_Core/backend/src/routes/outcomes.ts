@@ -55,7 +55,7 @@ export const WRITE_OUTCOMES = {
   ws_delete_post: ["ok", "not_author", "not_found"],
   ws_join_community: ["joined", "already_member", "community_frozen", "membership_suspended", "not_found", "request_required"],
   ws_leave_community: ["ok", "last_owner", "not_found"],
-  ws_moderate_content: ["ok", "unchanged", "forbidden", "hidden_by_staff", "not_found"],
+  ws_moderate_content: ["ok", "unchanged", "forbidden", "hidden_by_staff", "not_found", "own_content"],
   ws_remove_community_member: ["ok", "forbidden", "last_owner", "not_found"],
   ws_report_content: ["reported", "already_reported", "not_found", "own_content"],
   ws_request_community_membership: ["requested", "already_pending", "already_member", "community_frozen", "join_instead", "membership_suspended", "not_found", "request_cooldown"],

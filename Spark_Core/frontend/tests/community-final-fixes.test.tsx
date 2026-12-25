@@ -129,12 +129,12 @@ describe("moderation answer", () => {
     expect(calls.find((call) => call.method === "PATCH")?.headers["if-match"]).toBe('"v6"');
   });
 
-  it("uses the returned version for a comment and adjusts the count by one for hide and restore", async () => {
-    const viewer = { ...MINE, canModerate: true };
-    const { calls } = servePost({
+  /** A post with one comment, which the moderator looking at it wrote or did not write. */
+  function serveModeratedComment(viewer: Partial<typeof MINE> & { canModerate: boolean }) {
+    return servePost({
       community: member({ viewerStatus: "moderator" }),
       post: postDetail({ commentCount: 1 }),
-      comments: [comment({ id: "m1", body: "Mine", version: 2, viewer })],
+      comments: [comment({ id: "m1", body: "Reported", version: 2, viewer })],
       extra: (url, init) => {
         if (url.pathname === "/api/v1/comments/m1/moderation" && init.method === "POST") {
           const action = JSON.parse(String(init.body)).action as string;
@@ -144,28 +144,36 @@ describe("moderation answer", () => {
         return undefined;
       },
     });
-    renderPost();
-    const row = (await screen.findByText("Mine")).closest("li")!;
-    expect(screen.getByText("1 comment")).toBeInTheDocument();
+  }
+  async function moderateFirstComment(action: "Hide" | "Restore") {
+    const row = (await screen.findByText("Reported")).closest("li")!;
     await userEvent.click(within(row).getByRole("button", { name: /^More actions/u }));
-    await userEvent.click(screen.getByRole("menuitem", { name: "Hide" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: action }));
     await userEvent.type(screen.getByLabelText("Reason"), "Testing");
-    await userEvent.click(screen.getByRole("button", { name: "Hide comment" }));
-    await waitFor(() => expect(screen.getByText("0 comments")).toBeInTheDocument());
+    await userEvent.click(screen.getByRole("button", { name: `${action} comment` }));
+    await waitFor(() => expect(screen.getByText(action === "Hide" ? "0 comments" : "1 comment")).toBeInTheDocument());
+    return row;
+  }
 
-    await userEvent.click(within(row).getByRole("button", { name: /^More actions/u }));
-    await userEvent.click(screen.getByRole("menuitem", { name: "Restore" }));
-    await userEvent.type(screen.getByLabelText("Reason"), "Fine");
-    await userEvent.click(screen.getByRole("button", { name: "Restore comment" }));
-    await waitFor(() => expect(screen.getByText("1 comment")).toBeInTheDocument());
+  it("adjusts the count by one for hide and restore of a comment", async () => {
+    serveModeratedComment({ canModerate: true });
+    renderPost();
+    expect(await screen.findByText("1 comment")).toBeInTheDocument();
+    await moderateFirstComment("Hide");
+    await moderateFirstComment("Restore");
+  });
 
+  it("offers no Restore on one's own hidden comment, and uses the returned version", async () => {
+    const { calls } = serveModeratedComment({ ...MINE, canModerate: true });
+    renderPost();
+    const row = await moderateFirstComment("Hide");
     await userEvent.click(within(row).getByRole("button", { name: /^More actions/u }));
+    expect(screen.queryByRole("menuitem", { name: "Restore" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
-    await userEvent.clear(within(row).getByLabelText("Edit comment"));
-    await userEvent.type(within(row).getByLabelText("Edit comment"), "Edited");
+    await userEvent.type(within(row).getByLabelText("Edit comment"), " again");
     await userEvent.click(within(row).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(calls.some((call) => call.method === "PATCH")).toBe(true));
-    expect(calls.find((call) => call.method === "PATCH")?.headers["if-match"]).toBe('"v9"');
+    expect(calls.find((call) => call.method === "PATCH")?.headers["if-match"]).toBe('"v8"');
   });
 
   it("does not lower the visible count when a hidden comment is deleted", async () => {

@@ -288,6 +288,13 @@
       "when": 1793074800000,
       "tag": "0040_staff_show_again",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1793161200000,
+      "tag": "0041_own_content_moderation",
+      "breakpoints": true
     }
   ]
 }

@@ -25,7 +25,7 @@ const COPY: Record<ModerationAction, Copy> = {
   hide: {
     title: (kind) => `Hide this ${kind}`,
     confirm: (kind) => `Hide ${kind}`,
-    description: (kind) => `Members will no longer see this ${kind}. Its open reports are closed as resolved.`,
+    description: (kind) => `Members will no longer see this ${kind}. Its open reports are closed as resolved. If you wrote it, only another moderator can restore it.`,
     danger: true,
     templates: ["Spam or unsolicited promotion.", "Harassment or a personal attack.", "Misinformation that could cause harm.", "Repeated off-topic posting after warnings."],
   },

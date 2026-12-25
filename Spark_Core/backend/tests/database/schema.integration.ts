@@ -6926,7 +6926,7 @@ describe("Community reports and moderation", () => {
     expect(await moderateContent(moderator, "post", post, "hide")).toEqual(refusedModeration("not_found"));
   });
 
-  it("forbids a moderator from dismissing reports on their own content", async () => {
+  it("keeps a moderator from clearing reports on their own content", async () => {
     const host = await hostWorkspace("Own dismiss host");
     const moderator = await account("Own dismiss moderator"), other = await account("Own dismiss other moderator"), reporter = await account("Own dismiss reporter");
     const pub = await communityFixture(host, { name: "Own Dismiss Circle" });
@@ -6937,17 +6937,20 @@ describe("Community reports and moderation", () => {
     const comment = await plantComment(host, pub, post, moderator.id);
     const postReport = (await reportContent(reporter, "post", post, "spam")).report_id;
     const commentReport = (await reportContent(reporter, "comment", comment, "spam")).report_id;
-    expect(await moderateContent(moderator, "post", post, "dismiss")).toEqual(refusedModeration("forbidden"));
-    expect(await moderateContent(moderator, "comment", comment, "dismiss")).toEqual(refusedModeration("forbidden"));
+    for (const [kind, target] of [["post", post], ["comment", comment]] as const) for (const action of ["dismiss", "restore"]) {
+      expect(await moderateContent(moderator, kind, target, action)).toEqual(refusedModeration("own_content"));
+    }
     expect((await reportsOn(post)).map((row) => [row.id, row.status])).toEqual([[postReport, "open"]]);
     expect((await reportsOn(comment)).map((row) => [row.id, row.status])).toEqual([[commentReport, "open"]]);
     expect(await moderationOn(post)).toEqual([]);
-    // Hide and restore of one's own content stay allowed.
-    expect((await moderateContent(moderator, "post", post, "hide")).outcome).toBe("ok");
-    expect((await moderateContent(moderator, "post", post, "restore")).outcome).toBe("ok");
-    // Another moderator can dismiss.
-    expect((await moderateContent(other, "comment", comment, "dismiss")).outcome).toBe("ok");
-    expect((await reportsOn(comment)).map((row) => row.status)).toEqual(["dismissed"]);
+    // Hiding it is fine, and resolves its reports; bringing it back is not theirs to decide.
+    expect(await moderateContent(moderator, "comment", comment, "hide")).toEqual({ outcome: "ok", moderation_status: "hidden", reports_closed: 1 });
+    expect(await moderateContent(moderator, "comment", comment, "restore")).toEqual(refusedModeration("own_content"));
+    expect(await commentRow(comment)).toMatchObject({ moderation_status: "hidden" });
+    // Another moderator can do both.
+    expect((await moderateContent(other, "comment", comment, "restore")).outcome).toBe("ok");
+    expect((await moderateContent(other, "post", post, "dismiss")).outcome).toBe("ok");
+    expect((await reportsOn(post)).map((row) => row.status)).toEqual(["dismissed"]);
   });
 
   it("joins a public community from a pending request and closes the request", async () => {

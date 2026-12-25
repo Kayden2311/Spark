@@ -398,7 +398,7 @@ Fixes to `0034`, `CREATE OR REPLACE` with unchanged signatures.
 ## C2 final review fixes (`0038_c2_final_fixes.sql`)
 
 - **Body checks validated.** `posts_body_length` and `post_comments_body_length` (`0032`, created `NOT VALID`) are `VALIDATE`d. A `NOT VALID` check is still enforced on every `UPDATE`, so a legacy blank or oversized body would block the author's delete, `ws_moderate_content` and `staff_resolve_report` (`23514`); the migration fails, naming the table, if a violating row exists instead of forcing it.
-- **`ws_moderate_content`** (`CREATE OR REPLACE` from the `0034` body, signature unchanged): `dismiss` answers `forbidden` when the target's author is the actor, so a moderator cannot clear reports on their own content (another moderator can). `hide` and `restore` of one's own content stay allowed.
+- **`ws_moderate_content`** (`CREATE OR REPLACE` from the `0034` body, signature unchanged): `dismiss` answers `forbidden` when the target's author is the actor, so a moderator cannot clear reports on their own content (another moderator can). `hide` and `restore` of one's own content stay allowed (`0041` changes both answers).
 - **`ws_join_community`** is unchanged: a public, unfrozen community joins an actor with a pending request and sets that request to `withdrawn` (the case of a private community made public while frozen).
 
 ## Staff decisions (`0039_staff_decisions.sql`)
@@ -416,6 +416,8 @@ The rules are GOV-9 to GOV-12 in [governance](../business/governance.md). Signat
 - **`show_again`** is an action of its own, for a resolved report while staff hide its content; anything else answers the new outcome `not_hidden`. `restore` is for open reports again, so a colleague's old page cannot undo a decision to hide (`already_closed`). Both are recorded as `restore`.
 - **Lock order** is workspace, community, post, comment, report, the same as `lock_community_content`. Before, decisions deadlocked with people joining and leaving the community.
 - **The role is checked again** after the locks, so a role revoked meanwhile is `42501` and not a failed insert.
+
+`0041_own_content_moderation.sql` replaces `ws_moderate_content` (CNT-10 in [content](../business/content.md)): `dismiss` and `restore` of the actor's own content answer the new outcome `own_content`. Before, `dismiss` answered `forbidden` and `restore` was allowed, so hiding and restoring cleared the reports.
 
 ## Scope and assumptions
 

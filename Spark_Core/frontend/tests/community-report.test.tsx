@@ -113,6 +113,7 @@ describe("ModerationDialog", () => {
     const { calls } = stubFetch((url, init) => (url.pathname === "/api/v1/posts/p1/moderation" && init.method === "POST" ? json({ moderation: "hidden", reportsClosed: 2, changed: true, version: 2 }) : undefined));
     const onDone = vi.fn();
     render(<ModerationDialog action="hide" id="p1" kind="post" onClose={vi.fn()} onDone={onDone} />);
+    expect(screen.getByRole("dialog")).toHaveAccessibleDescription(/If you wrote it, only another moderator can restore it\./u);
     const send = screen.getByRole("button", { name: "Hide post" });
     expect(send).toBeDisabled();
     await userEvent.type(screen.getByLabelText("Reason"), "ab");

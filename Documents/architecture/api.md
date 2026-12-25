@@ -151,7 +151,7 @@ Read-only, for every active member. `days` is 7 to 180 UTC days ending today, 30
 | `POST /posts/{postId}/reports` | Report a post | 20 in 10 minutes; `201` new, `200` repeated |
 | `POST /comments/{commentId}/reports` | Report a comment | As above |
 | `GET /communities/{communityId}/reports` | Open reports of one community | Community owners and moderators; no reporter |
-| `POST /posts/{postId}/moderation` | Hide, dismiss or restore | Community owners and moderators; works while frozen |
+| `POST /posts/{postId}/moderation` | Hide, dismiss or restore | Community owners and moderators; works while frozen. `403 own_content` for dismissing or restoring one's own content |
 | `POST /comments/{commentId}/moderation` | Hide, dismiss or restore | As above |
 
 ## Staff

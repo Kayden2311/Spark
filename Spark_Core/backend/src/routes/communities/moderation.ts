@@ -80,7 +80,8 @@ const queueResponse = {
 } as const;
 
 const hiddenByStaff: Mapped = [403, "Forbidden", "hidden_by_staff", "Spark staff hid this, so only they can show it again."];
-const ownContent: Mapped = [409, "Conflict", "own_content", "You cannot report your own content."];
+const ownReport: Mapped = [409, "Conflict", "own_content", "You cannot report your own content."];
+const ownDecision: Mapped = [403, "Forbidden", "own_content", "You wrote this, so another moderator has to decide. You can still hide it."];
 
 interface QueueRow {
   target_kind: string;
@@ -110,8 +111,10 @@ const targets = [
 
 export function registerModerationRoutes(app: FastifyInstance, guard: MemberGuard): void {
   for (const { kind, path, idParam, params, notFound } of targets) {
-    const reportAnswer = answers("ws_report_content", ["reported", "already_reported"], { not_found: notFound, own_content: ownContent });
-    const moderateAnswer = answers("ws_moderate_content", ["ok", "unchanged"], { not_found: notFound, forbidden: accessDenied, hidden_by_staff: hiddenByStaff });
+    const reportAnswer = answers("ws_report_content", ["reported", "already_reported"], { not_found: notFound, own_content: ownReport });
+    const moderateAnswer = answers("ws_moderate_content", ["ok", "unchanged"], {
+      not_found: notFound, forbidden: accessDenied, hidden_by_staff: hiddenByStaff, own_content: ownDecision,
+    });
 
     app.post<{ Params: Record<string, string>; Body: { reason: (typeof REASONS)[number]; details?: string } }>(
       `/api/v1/${path}/reports`,
@@ -152,7 +155,7 @@ export function registerModerationRoutes(app: FastifyInstance, guard: MemberGuar
       {
         config: MUTATION_RATE_LIMIT,
         schema: {
-          description: `Hides or restores a ${kind}, or dismisses its open reports. Needs an owner or moderator role in the community; what Spark staff hid (hidden_by_staff) only they restore. The answer carries the target's new version.`,
+          description: `Hides or restores a ${kind}, or dismisses its open reports. Needs an owner or moderator role in the community; what Spark staff hid (hidden_by_staff) only they restore, and one's own content (own_content) can only be hidden. The answer carries the target's new version.`,
           params,
           querystring: noQuery,
           body: moderationBody,
