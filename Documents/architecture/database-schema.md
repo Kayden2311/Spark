@@ -416,7 +416,7 @@ The rules are GOV-9 to GOV-12 in [governance](../business/governance.md). Signat
 - **`show_again`** is an action of its own, for a resolved report while staff hide its content; anything else answers the new outcome `not_hidden`. `restore` is for open reports again, so a colleague's old page cannot undo a decision to hide (`already_closed`). Both are recorded as `restore`.
 - **Lock order** is workspace, community, post, comment, report, the same as `lock_community_content`. Before, decisions deadlocked with people joining and leaving the community.
 - **The role is checked again** after the locks, so a role revoked meanwhile is `42501` and not a failed insert.
-- **`own_content`** also answers `hide` of the actor's own content that staff hide already: it would only close reports.
+- **`own_content`** also answers `hide` of the actor's own content that is hidden already, by staff or by the community: it would only close reports.
 
 `0041_own_content_moderation.sql` (CNT-10 in [content](../business/content.md)):
 

@@ -543,6 +543,27 @@ describe("community manage page: Reports tab", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("loads the queue again when somebody else already hid it, because reports can still be open", async () => {
+    let hidden = false;
+    serveReports(manager(), [], (url, init) => {
+      if (url.pathname === "/api/v1/posts/p1/moderation" && init.method === "POST") {
+        hidden = true;
+        return json({ moderation: "hidden", reportsClosed: 0, changed: false, version: 2 });
+      }
+      return url.pathname === REPORTS ? json({ items: [queueItem({}, { isAuthor: true, moderation: hidden ? "hidden" : "visible" })] }) : undefined;
+    });
+    render(<ManageCommunity slug="northstar-founders" />);
+    await openTab("Reports");
+    await userEvent.click(await screen.findByRole("button", { name: "Hide post by Sam Spammer" }));
+    await userEvent.type(screen.getByLabelText("Reason"), "Spam ad");
+    await userEvent.click(screen.getByRole("button", { name: "Hide post" }));
+    expect(await screen.findByText("This was already decided. The list is up to date now.")).toBeInTheDocument();
+    expect(await screen.findByText("Hidden")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Buy cheap watches" })).toBeInTheDocument();
+    expect(screen.queryByText("No open reports")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Hide post by Sam Spammer" })).not.toBeInTheDocument();
+  });
+
   it("removes the row after Keep, which dismisses the reports", async () => {
     const { calls } = serveReports(manager(), [queueItem({}, { kind: "comment", id: "m1", postId: "p1", authorName: "Rob Rude", excerpt: "Fine comment" })], (url, init) =>
       url.pathname === "/api/v1/comments/m1/moderation" && init.method === "POST" ? json({ moderation: "visible", reportsClosed: 3, changed: true }) : undefined,

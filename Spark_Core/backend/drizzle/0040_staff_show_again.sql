@@ -40,8 +40,8 @@ BEGIN
   ELSIF report.status NOT IN ('open','reviewing') THEN
     RETURN 'already_closed';
   END IF;
-  -- Hiding what staff hide already only closes reports, so that is not the author's either.
-  IF author IS NOT DISTINCT FROM actor AND (p_action <> 'hide' OR current_status = 'hidden_by_staff') THEN RETURN 'own_content'; END IF;
+  -- Hiding what is hidden already, by staff or by the community, closes reports and nothing else members notice.
+  IF author IS NOT DISTINCT FROM actor AND (p_action <> 'hide' OR current_status IS DISTINCT FROM 'visible') THEN RETURN 'own_content'; END IF;
   IF p_action <> 'dismiss_report' THEN
     UPDATE spark.posts SET moderation_status = CASE p_action WHEN 'hide' THEN 'hidden_by_staff' ELSE 'visible' END, version = version + 1
       WHERE id = report.post_id AND tenant_id = report.tenant_id;

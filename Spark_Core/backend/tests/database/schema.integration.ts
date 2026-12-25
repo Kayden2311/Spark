@@ -7118,6 +7118,29 @@ describe("Community reports and moderation", () => {
     expect(await postRow(post)).toMatchObject({ moderation_status: "hidden_by_staff", version: 2 });
   });
 
+  it("keeps staff from closing reports on their own content that the community hid", async () => {
+    const { host, staff, moderator, community, decide, report } = await staffDecisions("Own hidden content");
+    const post = await plantPost(host, community, staff.id), comment = await plantComment(host, community, post, staff.id);
+    await owner.query("SET ROLE spark_owner");
+    await owner.query(`UPDATE ${table("community_memberships")} SET role='moderator' WHERE community_id=$1 AND user_id=$2`, [community, staff.id]);
+    // Once as the moderator who wrote it, once by another moderator.
+    expect((await moderateContent(staff, "comment", comment, "hide")).outcome).toBe("ok");
+    expect((await moderateContent(moderator, "post", post, "hide")).outcome).toBe("ok");
+    for (const [kind, target] of [["comment", comment], ["post", post]] as const) {
+      const late = await report(host.owner, kind, target);
+      expect(await decide(late, "hide")).toBe("own_content");
+      expect((await reportsOn(target)).find((row) => row.id === late)).toMatchObject({ status: "open" });
+    }
+    expect(await postRow(post)).toMatchObject({ moderation_status: "hidden", version: 2 });
+    // Another staff member still can.
+    const other = await account("Other decision staff");
+    await owner.query("SET ROLE spark_owner");
+    await owner.query(`INSERT INTO ${table("platform_role_assignments")} (user_id,role,granted_by_user_id) VALUES ($1,'content_moderator',$1)`, [other.id]);
+    const open = (await reportsOn(post)).find((row) => row.status === "open")!;
+    expect(await decide(open.id, "hide", other)).toBe("ok");
+    expect(await postRow(post)).toMatchObject({ moderation_status: "hidden_by_staff" });
+  });
+
   it("closes every open report when staff hide content", async () => {
     const { host, author, reporters, community, decide, report, auditOf } = await staffDecisions("Sibling reports");
     const post = await plantPost(host, community, author.id), comment = await plantComment(host, community, post, author.id);

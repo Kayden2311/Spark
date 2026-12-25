@@ -158,6 +158,12 @@ export function ReportsTab({ context }: { context: ManageContext }) {
           onDone={(result) => {
             const done = deciding;
             const noun = done.item.target.kind === "post" ? "Post" : "Comment";
+            if (!result.changed) {
+              // Somebody else was first. Reports that arrived since can still be open, so ask instead of guessing.
+              list.reload();
+              notify("This was already decided. The list is up to date now.");
+              return;
+            }
             if (done.action === "restore") {
               // Restoring does not close reports: the row stays, now shown as visible.
               list.setItems((current) => current.map((entry) => (keyOf(entry) === keyOf(done.item) ? { ...entry, target: { ...entry.target, moderation: result.moderation } } : entry)));
