@@ -149,7 +149,55 @@ describe("reports queue", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(requests.find((r) => r.method === "POST")).toEqual({ url: "/api/v1/admin/reports/r1/actions", method: "POST", body: { action: "hide", reason: "Scam links" } });
     expect(screen.getByText("The queue is clear")).toBeInTheDocument();
-    expect(screen.getByText("Content hidden and report resolved.")).toBeInTheDocument();
+    expect(screen.getByText("Content hidden and its open reports resolved.")).toBeInTheDocument();
+  });
+
+  it("removes every report on the same content once it is hidden, and moves on to the next content", async () => {
+    const other = { ...report, id: "r3", target: { ...report.target, id: "p2", title: "Another post" } };
+    mockApi({
+      ...triage,
+      "GET /api/v1/admin/overview": json(overview),
+      "GET /api/v1/admin/reports?status=open&limit=100": json({ items: [report, { ...report, id: "r2", reasonCode: "harassment" }, other], nextCursor: null }),
+      "POST /api/v1/admin/reports/r1/actions": json({ id: "r1", status: "resolved" }),
+    });
+    renderQueue();
+    await userEvent.click(await screen.findByRole("button", { name: /^Hide content/u }));
+    const dialog = screen.getByRole("dialog", { name: "Hide this content?" });
+    await userEvent.type(within(dialog).getByRole("textbox", { name: /reason/i }), "Scam links");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Hide content" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    const queue = screen.getByRole("region", { name: "Report queue" });
+    expect(within(queue).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(queue).getByRole("button", { name: /Another post/u })).toHaveAttribute("aria-current", "true");
+  });
+
+  it("shows again only what staff hid, from a resolved report", async () => {
+    navigation.search = new URLSearchParams("status=resolved");
+    const resolved = (id: string, moderationStatus: string) =>
+      ({ ...report, id, status: "resolved", resolvedAt: "2026-10-18T10:00:00.000Z", target: { ...report.target, id: `post-${id}`, title: `Post ${id}`, moderationStatus } });
+    mockApi({
+      ...triage,
+      "GET /api/v1/admin/overview": json(overview),
+      "GET /api/v1/admin/reports?status=resolved&limit=100": json({ items: [resolved("r1", "hidden_by_staff"), resolved("r2", "hidden")], nextCursor: null }),
+      "POST /api/v1/admin/reports/r1/actions": json({ id: "r1", status: "resolved" }),
+    });
+    renderQueue();
+    const pane = await screen.findByRole("region", { name: "Selected report" });
+    expect(await within(pane).findByText("Hidden by staff")).toBeInTheDocument();
+    expect(within(pane).queryByRole("button", { name: /^(Hide content|Dismiss|Keep)/u })).not.toBeInTheDocument();
+    await userEvent.click(within(pane).getByRole("button", { name: /^Show again/u }));
+    const dialog = screen.getByRole("dialog", { name: "Show this content again?" });
+    await userEvent.type(within(dialog).getByRole("textbox", { name: /reason/i }), "Hidden by mistake");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Show again" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(requests.find((r) => r.method === "POST")).toEqual({ url: "/api/v1/admin/reports/r1/actions", method: "POST", body: { action: "restore", reason: "Hidden by mistake" } });
+    // The report stays in the resolved list; only its content changed.
+    expect(within(pane).getByText("Content visible")).toBeInTheDocument();
+    expect(within(pane).queryByRole("button", { name: /^Show again/u })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /Post r2/u }));
+    expect(within(pane).getByText("Hidden by the community")).toBeInTheDocument();
+    expect(within(pane).queryByRole("button", { name: /^Show again/u })).not.toBeInTheDocument();
   });
 
   it("keeps the report and shows the conflict when someone else already closed it", async () => {

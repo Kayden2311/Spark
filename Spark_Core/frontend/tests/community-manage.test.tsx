@@ -576,6 +576,16 @@ describe("community manage page: Reports tab", () => {
     expect(screen.getByRole("button", { name: "Hide post by Sam Spammer" })).toBeInTheDocument();
   });
 
+  it("leaves what Spark staff hid to them, but lets the moderator close its reports", async () => {
+    serveReports(manager(), [queueItem({}, { moderation: "hidden_by_staff" })]);
+    render(<ManageCommunity slug="northstar-founders" />);
+    await openTab("Reports");
+    expect(await screen.findByText("Hidden by Spark")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^(Hide|Restore) post/u })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Keep post by Sam Spammer" }));
+    expect(screen.getByText("The reports are closed and the post stays hidden.")).toBeInTheDocument();
+  });
+
   it("tells the moderator a hidden item stays hidden when keeping it", async () => {
     serveReports(manager(), [queueItem({}, { moderation: "hidden" })]);
     render(<ManageCommunity slug="northstar-founders" />);

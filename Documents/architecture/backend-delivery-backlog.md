@@ -15,17 +15,17 @@ What is done in one table, then only what is still missing. Rules already in for
 
 Planned and approved, not started: [account security](../plans/2026-11-19-phase3-a1-account-security.md), then [OAuth](../plans/2026-11-19-phase3-a2-oauth.md). The migration numbers written in those plans are taken; use the next free ones.
 
-- Email verification before an account can use Spark. Until then every email goes to an unproven address.
+- Email verification before an account can use Spark. Until then every email goes to an unproven address, and sign-up says when an email is already registered; hiding that is part of this item (decided 2026-12-25).
 - Password reset, change password, seeing and ending sessions.
 - Google and GitHub sign-in, with linking and unlinking.
 - A sign-in limit per account. Today the limits are per client address only.
 - Editing one's own profile (`PATCH /api/v1/me`).
 
-Requirements: link a provider by its subject, never by email alone; strict redirect allowlists; the answer to a reset request never says whether the email exists. Sign-up currently does say so: see the [open conflict](../business/accounts.md#conflicts).
+Requirements: link a provider by its subject, never by email alone; strict redirect allowlists; the answer to a reset request never says whether the email exists. Sign-up currently does say so, and stops with this work: see [accounts](../business/accounts.md#approved-not-built).
 
 ## Decisions needed first
 
-The "Conflicts" sections of the [business rules](../business/) list where two rules, or a document and the code, disagree: [accounts](../business/accounts.md#conflicts), [planning](../business/planning.md#conflicts) and [governance](../business/governance.md#conflicts).
+None are open. A disagreement between two rules, or between a document and the code, goes under "Conflicts" in the domain file of the [business rules](../business/) and is listed here.
 
 ## Later, by area
 

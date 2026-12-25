@@ -15,7 +15,7 @@ Only workspace owners, admins and the project lead may plan. Every member can re
 | ID | Rule | Enforced by | Tested by |
 | --- | --- | --- | --- |
 | PLN-1 | A project has at most one active sprint. | `already_active`, `sprint_already_active` | "starts one sprint at a time" |
-| PLN-2 | A sprint needs both dates to start. Its end is 1 to 28 days after its start. | `check_sprint_dates`, `missing_dates` | "creates and edits sprints", "starts one sprint at a time" |
+| PLN-2 | A sprint needs both dates to start. Its end is 1 to 28 days after its start, so a four-week sprint runs from a Monday to a Monday. | `check_sprint_dates`, `missing_dates` | "creates and edits sprints", "starts one sprint at a time" |
 | PLN-3 | Starting a sprint records its tasks and points as the commitment. Later changes do not alter it. | `sprint_commitments` | "snapshots commitments on start" |
 | PLN-4 | Starting a sprint tells each assignee of a committed task, except the person who started it. In-app only. | `sprint_started` | "notifies assignees when a sprint starts" |
 | PLN-5 | Completing a sprint freezes what was done and moves open tasks to a planned sprint or the backlog. | `ws_complete_sprint`, `invalid_carry_target` | "completes and carries over open work" |
@@ -28,7 +28,3 @@ Only workspace owners, admins and the project lead may plan. Every member can re
 | PLN-12 | Leaving Scrum cancels planned sprints and returns their open tasks to the backlog. Completed sprints stay as history. | `ws_switch_methodology` | "cancels planned sprints when leaving Scrum, so re-entering Scrum starts from the backlog" |
 | PLN-13 | In a switch every removed column is mapped to a new one, so no task is lost, and no column may end above its limit. | `ws_switch_methodology`, `wip_below_occupancy` | "maps removed columns and moves every issue" |
 | PLN-14 | A switch is one transaction, needs a reason and is audited. | `project.methodology_switched` | "guards the methodology switch" |
-
-## Conflicts
-
-- **Sprint length.** US-E8 says a sprint lasts 1 to 28 days. The database checks end minus start, so a sprint that counts both its first and last day can span 2 to 29 calendar days. Harmless today; settle it before printing a duration anywhere.

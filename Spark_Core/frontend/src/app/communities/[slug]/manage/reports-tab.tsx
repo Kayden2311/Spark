@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import { ApiError } from "../../_lib/api";
+import { HIDDEN_LABEL } from "../../_components/byline";
 import { ModerationDialog } from "../../_components/moderation-dialog";
 import { contentApi, contentErrorMessage, type ModerationAction, type ReportQueueItem } from "../../_lib/content-api";
 import { formatDate, formatRelative } from "../../format";
@@ -82,13 +83,13 @@ export function ReportsTab({ context }: { context: ManageContext }) {
             const { target } = item;
             const href = `${base}/posts/${encodeURIComponent(target.postId)}`;
             const last = formatRelative(item.lastReportedAt);
-            const hidden = target.moderation === "hidden";
+            const hidden = target.moderation !== "visible";
             return (
               <li className="spReport" key={keyOf(item)}>
                 <div className="spReportBody">
                   <p className="spReportWho">
                     <span className="spBadge">{target.kind === "post" ? "Post" : "Comment"}</span>
-                    {hidden && <span className="spBadge spBadgeWarn">Hidden</span>}
+                    {target.moderation !== "visible" && <span className="spBadge spBadgeWarn">{HIDDEN_LABEL[target.moderation]}</span>}
                     <strong>{target.authorName}</strong>
                   </p>
                   {target.kind === "post" ? (
@@ -126,14 +127,16 @@ export function ReportsTab({ context }: { context: ManageContext }) {
                   >
                     Keep
                   </button>
-                  <button
-                    aria-label={`${hidden ? "Restore" : "Hide"} ${target.kind} by ${target.authorName}`}
-                    className="spBtn spBtnPrimary spBtnSm"
-                    onClick={() => setDeciding({ item, action: hidden ? "restore" : "hide" })}
-                    type="button"
-                  >
-                    {hidden ? "Restore" : "Hide"}
-                  </button>
+                  {target.moderation !== "hidden_by_staff" && (
+                    <button
+                      aria-label={`${hidden ? "Restore" : "Hide"} ${target.kind} by ${target.authorName}`}
+                      className="spBtn spBtnPrimary spBtnSm"
+                      onClick={() => setDeciding({ item, action: hidden ? "restore" : "hide" })}
+                      type="button"
+                    >
+                      {hidden ? "Restore" : "Hide"}
+                    </button>
+                  )}
                 </div>
               </li>
             );
@@ -144,7 +147,7 @@ export function ReportsTab({ context }: { context: ManageContext }) {
       {deciding && (
         <ModerationDialog
           action={deciding.action}
-          hidden={deciding.item.target.moderation === "hidden"}
+          hidden={deciding.item.target.moderation !== "visible"}
           fallbackFocus={() => document.getElementById("reports-title")}
           id={deciding.item.target.id}
           kind={deciding.item.target.kind}

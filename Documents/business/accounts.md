@@ -19,12 +19,9 @@ Who can sign in, and what a session proves. Stories: US-A1 to US-A5. How to read
 | ACC-9 | Only the auth process may read credentials. The public API forwards sign-up and sign-in to it. | `spark_auth`, `registerCredentialRoutes` | "authenticates only through the login role" |
 | ACC-10 | Limits per client address: 5 sign-ups and 10 sign-ins a minute. | `CREDENTIAL_RATE_LIMITS` | none |
 
-## Conflicts
-
-- **Sign-up reveals that an email is registered.** US-A4, UC-03 and the backlog say the response must not disclose it. The code answers `409 email_already_exists`, and a test expects that. Decide which one is right before changing either.
-
 ## Approved, not built
 
 - Email verification is required before a new account can use Spark (user decision, 2026-11-19). Until then every address is unverified, and mail can reach someone who never confirmed it.
+- Sign-up stops saying that an email is already registered (user decision, 2026-12-25). It comes together with email verification: today sign-up signs the person in at once, so there is nothing neutral to answer. Until then the code answers `409 email_already_exists`.
 - Password reset, change password, seeing and ending sessions, sign-in with Google or GitHub, and linking them. `/forgot-password` and the provider buttons on `/login` are placeholders.
 - Plans: [account security](../plans/2026-11-19-phase3-a1-account-security.md), [OAuth](../plans/2026-11-19-phase3-a2-oauth.md).

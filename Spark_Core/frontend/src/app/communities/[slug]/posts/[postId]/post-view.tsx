@@ -103,16 +103,16 @@ export function PostView({ slug, postId, initial = null, startEditing = false }:
       </section>
     );
   } else {
-    const hidden = post.moderation === "hidden";
+    const hidden = post.moderation !== "visible";
     const showEditor = editing && post.viewer.canEdit;
     content = (
       <>
         <article className={`circleSectionCard circlePostFull${hidden ? " circlePostCardHidden" : ""}`}>
           <div className="circlePostHead">
-            <Byline author={post.author} createdAt={post.createdAt} editedAt={post.editedAt} hidden={hidden} />
+            <Byline author={post.author} createdAt={post.createdAt} editedAt={post.editedAt} moderation={post.moderation} />
             {!showEditor && (
               <ContentMenu
-                hidden={hidden}
+                moderation={post.moderation}
                 onDelete={() => setConfirmingDelete(true)}
                 onEdit={() => {
                   setNotice(null);

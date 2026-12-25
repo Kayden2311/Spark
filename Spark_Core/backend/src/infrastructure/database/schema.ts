@@ -93,13 +93,15 @@ export const communityMemberships = spark.table("community_memberships", {
 export const communityJoinRequests = spark.table("community_join_requests", {
   ...community(), userId: ref("user_id").notNull(), message: text("message"), status: state("status", ["pending", "approved", "rejected", "withdrawn"]).notNull().default("pending"), reviewedByUserId: ref("reviewed_by_user_id"), reviewedAt: instant("reviewed_at"),
 }).enableRLS();
+/** What readers may see of a post or comment. Only staff can undo hidden_by_staff. */
+export const moderationStatuses = ["visible", "hidden", "hidden_by_staff"] as const;
 export const posts = spark.table("posts", {
   ...community(), authorUserId: ref("author_user_id").notNull(), title: text("title").notNull(), body: text("body").notNull(),
-  visibility: state("visibility", ["public", "members", "hidden"]).notNull().default("members"), moderationStatus: state("moderation_status", ["visible", "hidden"]).notNull().default("visible"), version: version(), deletedAt: instant("deleted_at"),
+  visibility: state("visibility", ["public", "members", "hidden"]).notNull().default("members"), moderationStatus: state("moderation_status", moderationStatuses).notNull().default("visible"), version: version(), deletedAt: instant("deleted_at"),
   editedAt: instant("edited_at"),
 }).enableRLS();
 export const postComments = spark.table("post_comments", {
-  ...community(), postId: ref("post_id").notNull(), authorUserId: ref("author_user_id").notNull(), body: text("body").notNull(), moderationStatus: state("moderation_status", ["visible", "hidden"]).notNull().default("visible"), version: version(), deletedAt: instant("deleted_at"),
+  ...community(), postId: ref("post_id").notNull(), authorUserId: ref("author_user_id").notNull(), body: text("body").notNull(), moderationStatus: state("moderation_status", moderationStatuses).notNull().default("visible"), version: version(), deletedAt: instant("deleted_at"),
   editedAt: instant("edited_at"),
 }).enableRLS();
 export const contentReports = spark.table("content_reports", {

@@ -6,7 +6,7 @@ Stories: US-D1 to US-D4, US-G1 to US-G3. Decisions by Spark staff: [governance.m
 
 ## States
 
-- A post or comment is `visible` or `hidden` (by a moderator). Deleting is separate and cannot be undone by the author.
+- A post or comment is `visible`, `hidden` (by the community) or `hidden_by_staff` (GOV-11 in [governance.md](governance.md)). Rules about hidden content cover both. Deleting is separate and cannot be undone by the author.
 - A report is `open`, then `resolved` or `dismissed`.
 
 ## Rules

@@ -2,14 +2,14 @@
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { rememberOpener } from "../../_ui/dialog";
-import type { ContentViewer } from "../_lib/content-api";
+import type { ContentViewer, Moderation } from "../_lib/content-api";
 
 export type ModerateAction = "hide" | "restore";
 
 interface ContentMenuProps {
   viewer: ContentViewer;
-  /** True when moderators hid the item; the moderator item then reads Restore. */
-  hidden: boolean;
+  /** The moderator item reads Hide or Restore, and is left out while Spark staff keep the item hidden. */
+  moderation: Moderation;
   onEdit?: () => void;
   onDelete?: () => void;
   /** Hooks for the report and moderation dialogs. An item is offered only when its hook is passed. */
@@ -28,7 +28,7 @@ interface Item {
 export const REPORTED_LABEL = "You reported this";
 
 /** The "More actions" menu of a post or comment; what it offers follows the viewer flags the API sent. */
-export function ContentMenu({ viewer, hidden, onEdit, onDelete, onReport, onModerate, subject }: ContentMenuProps) {
+export function ContentMenu({ viewer, moderation, onEdit, onDelete, onReport, onModerate, subject }: ContentMenuProps) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -40,9 +40,9 @@ export function ContentMenu({ viewer, hidden, onEdit, onDelete, onReport, onMode
   if (viewer.canDelete && onDelete) items.push({ label: "Delete", run: onDelete });
   if (viewer.canReport && !viewer.reported && onReport) items.push({ label: "Report", run: onReport });
   if (viewer.reported && onReport) items.push({ label: REPORTED_LABEL, run: () => undefined, disabled: true });
-  if (viewer.canModerate && onModerate) {
-    const action: ModerateAction = hidden ? "restore" : "hide";
-    items.push({ label: hidden ? "Restore" : "Hide", run: () => onModerate(action) });
+  if (viewer.canModerate && onModerate && moderation !== "hidden_by_staff") {
+    const action: ModerateAction = moderation === "hidden" ? "restore" : "hide";
+    items.push({ label: action === "restore" ? "Restore" : "Hide", run: () => onModerate(action) });
   }
   const visible = items.length > 0;
 

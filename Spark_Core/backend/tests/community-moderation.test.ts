@@ -186,6 +186,12 @@ describe("POST /posts/{id}/moderation and /comments/{id}/moderation", () => {
     expect(response.headers["cache-control"]).toBe("private, no-store");
   });
 
+  it("answers 403 hidden_by_staff when a community restores what staff hid", async () => {
+    const { response } = await send({ method: "POST", url: postModeration, payload: { action: "restore", reason: "because" } }, [moderate("hidden_by_staff", null, null)]);
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toMatchObject({ code: "hidden_by_staff", detail: "Spark staff hid this, so only they can show it again." });
+  });
+
   it.each([[postModeration, "post_not_found"], [commentModeration, "comment_not_found"]])("answers 404 for %s", async (url, code) => {
     const { response } = await send({ method: "POST", url, payload: { action: "dismiss", reason: "because" } }, [moderate("not_found", null, null)]);
     expect(response.statusCode).toBe(404);

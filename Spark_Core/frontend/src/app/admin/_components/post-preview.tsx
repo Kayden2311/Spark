@@ -19,7 +19,7 @@ function Byline({ content, community }: { content: PreviewContent; community?: s
       </div>
       <div className="admPostFlags">
         {content.deleted && <Badge tone="neutral">Deleted by author</Badge>}
-        {content.moderationStatus === "hidden" && <Badge tone="red">Hidden from members</Badge>}
+        {content.moderationStatus !== "visible" && <Badge tone="red">Hidden from members</Badge>}
       </div>
     </header>
   );

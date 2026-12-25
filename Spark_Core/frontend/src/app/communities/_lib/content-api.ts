@@ -22,6 +22,9 @@ export interface ContentAuthor {
   avatarUrl: string | null;
 }
 
+/** Only Spark staff can show again what they hid. */
+export type Moderation = "visible" | "hidden" | "hidden_by_staff";
+
 interface PostBase {
   id: string;
   communityId: string;
@@ -30,8 +33,8 @@ interface PostBase {
   createdAt: string;
   editedAt: string | null;
   commentCount: number;
-  /** "visible", or "hidden" for content moderators hid (only they can read it). */
-  moderation: string;
+  /** Hidden content is readable only for the moderators of the community. */
+  moderation: Moderation;
   version: number;
   viewer: ContentViewer;
 }
@@ -54,7 +57,7 @@ export interface CommentItem {
   author: ContentAuthor;
   createdAt: string;
   editedAt: string | null;
-  moderation: string;
+  moderation: Moderation;
   version: number;
   viewer: ContentViewer;
 }
@@ -69,8 +72,8 @@ export type ReportReason = "spam" | "harassment" | "off_topic" | "misinformation
 export type ModerationAction = "hide" | "restore" | "dismiss";
 
 export interface ModerationResult {
-  /** "hidden" or "visible": the item's state after the action. */
-  moderation: string;
+  /** The item's state after the action. */
+  moderation: Moderation;
   reportsClosed: number;
   changed: boolean;
   /** The target's version after the call: send it as the next If-Match. */
@@ -86,7 +89,7 @@ export interface ReportQueueItem {
     title: string;
     excerpt: string;
     authorName: string;
-    moderation: string;
+    moderation: Moderation;
   };
   openReports: number;
   reasons: Array<{ reason: string; count: number }>;
