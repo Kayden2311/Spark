@@ -25,6 +25,10 @@ Stories: US-D1 to US-D4, US-G1 to US-G3. Decisions by Spark staff: [governance.m
 | CNT-10 | A community moderator cannot dismiss reports about their own content. | `ws_moderate_content` | "forbids a moderator from dismissing reports on their own content" |
 | CNT-11 | Limits per session in 10 minutes: 10 posts, 30 comments, 20 reports. | `memberRateKey` | "keys on the session token hash and falls back to the address" |
 
+## Conflicts
+
+- **Clearing reports on one's own content by hiding it.** CNT-10, and GOV-9 in [governance.md](governance.md), say that somebody else decides. A community moderator, or staff who also moderate that community, can still hide their own content, which resolves its reports, and then restore it: the content is visible again and no report is open. The design allowed restoring one's own content on purpose. Found by an independent review on 2026-12-25; the code is unchanged until a person decides.
+
 ## Not built
 
 - Attachments (`post_attachments`, `media_assets`) and reactions (`post_reactions`) have tables but no feature.
