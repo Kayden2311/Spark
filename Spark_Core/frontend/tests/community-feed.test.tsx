@@ -357,20 +357,20 @@ describe("More actions menu", () => {
   const items = () => screen.getAllByRole("menuitem").map((item) => item.textContent);
 
   it("offers Edit and Delete to the author, not Report", async () => {
-    render(<ContentMenu hidden={false} onDelete={vi.fn()} onEdit={vi.fn()} onReport={vi.fn()} viewer={viewer(AUTHOR)} />);
+    render(<ContentMenu moderation="visible" onDelete={vi.fn()} onEdit={vi.fn()} onReport={vi.fn()} viewer={viewer(AUTHOR)} />);
     await open();
     expect(items()).toEqual(["Edit", "Delete"]);
   });
 
   it("hides Edit when the author cannot edit (paused or hidden) but keeps Delete", async () => {
-    render(<ContentMenu hidden={false} onDelete={vi.fn()} onEdit={vi.fn()} viewer={viewer({ ...AUTHOR, canEdit: false })} />);
+    render(<ContentMenu moderation="visible" onDelete={vi.fn()} onEdit={vi.fn()} viewer={viewer({ ...AUTHOR, canEdit: false })} />);
     await open();
     expect(items()).toEqual(["Delete"]);
   });
 
   it("offers Report to a signed-in non-author who has not reported, and calls the hook", async () => {
     const onReport = vi.fn();
-    render(<ContentMenu hidden={false} onDelete={vi.fn()} onEdit={vi.fn()} onReport={onReport} viewer={viewer()} />);
+    render(<ContentMenu moderation="visible" onDelete={vi.fn()} onEdit={vi.fn()} onReport={onReport} viewer={viewer()} />);
     await open();
     expect(items()).toEqual(["Report"]);
     await userEvent.click(screen.getByRole("menuitem", { name: "Report" }));
@@ -379,34 +379,40 @@ describe("More actions menu", () => {
   });
 
   it("shows a disabled You reported this once reported, and nothing when signed out", async () => {
-    const { rerender } = render(<ContentMenu hidden={false} onReport={vi.fn()} viewer={viewer({ reported: true, canReport: false })} />);
+    const { rerender } = render(<ContentMenu moderation="visible" onReport={vi.fn()} viewer={viewer({ reported: true, canReport: false })} />);
     await open();
     expect(items()).toEqual(["You reported this"]);
     expect(screen.getByRole("menuitem", { name: "You reported this" })).toHaveAttribute("aria-disabled", "true");
-    rerender(<ContentMenu hidden={false} onReport={vi.fn()} viewer={viewer({ canReport: false })} />);
+    rerender(<ContentMenu moderation="visible" onReport={vi.fn()} viewer={viewer({ canReport: false })} />);
     expect(screen.queryByRole("button", { name: /^More actions/u })).not.toBeInTheDocument();
   });
 
   it("offers Hide or Restore only with canModerate", async () => {
     const onModerate = vi.fn();
-    const { rerender } = render(<ContentMenu hidden={false} onModerate={onModerate} onReport={vi.fn()} viewer={viewer({ canModerate: true })} />);
+    const { rerender } = render(<ContentMenu moderation="visible" onModerate={onModerate} onReport={vi.fn()} viewer={viewer({ canModerate: true })} />);
     await open();
     expect(items()).toEqual(["Report", "Hide"]);
     await userEvent.click(screen.getByRole("menuitem", { name: "Hide" }));
     expect(onModerate).toHaveBeenCalledWith("hide");
 
-    rerender(<ContentMenu hidden onModerate={onModerate} viewer={viewer({ canModerate: true, canReport: false })} />);
+    rerender(<ContentMenu moderation="hidden" onModerate={onModerate} viewer={viewer({ canModerate: true, canReport: false })} />);
     await open();
     expect(items()).toEqual(["Restore"]);
     await userEvent.click(screen.getByRole("menuitem", { name: "Restore" }));
     expect(onModerate).toHaveBeenLastCalledWith("restore");
 
-    rerender(<ContentMenu hidden={false} onModerate={onModerate} viewer={viewer({ canReport: false })} />);
+    // What Spark staff hid is not the community's to restore.
+    rerender(<ContentMenu moderation="hidden_by_staff" onModerate={onModerate} viewer={viewer({ ...AUTHOR, canModerate: true })} onDelete={vi.fn()} />);
+    await open();
+    expect(items()).toEqual(["Delete"]);
+    await userEvent.keyboard("{Escape}");
+
+    rerender(<ContentMenu moderation="visible" onModerate={onModerate} viewer={viewer({ canReport: false })} />);
     expect(screen.queryByRole("button", { name: /^More actions/u })).not.toBeInTheDocument();
   });
 
   it("focuses the first item on open and moves with the arrow, Home and End keys", async () => {
-    render(<ContentMenu hidden={false} onDelete={vi.fn()} onEdit={vi.fn()} onModerate={vi.fn()} viewer={viewer({ ...AUTHOR, canModerate: true })} />);
+    render(<ContentMenu moderation="visible" onDelete={vi.fn()} onEdit={vi.fn()} onModerate={vi.fn()} viewer={viewer({ ...AUTHOR, canModerate: true })} />);
     await open();
     const [edit, remove, hide] = screen.getAllByRole("menuitem");
     expect(edit).toHaveFocus();
@@ -425,14 +431,14 @@ describe("More actions menu", () => {
   });
 
   it("closes on Tab", async () => {
-    render(<ContentMenu hidden={false} onReport={vi.fn()} viewer={viewer()} />);
+    render(<ContentMenu moderation="visible" onReport={vi.fn()} viewer={viewer()} />);
     await open();
     await userEvent.tab();
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 
   it("closes on Escape", async () => {
-    render(<ContentMenu hidden={false} onReport={vi.fn()} viewer={viewer()} />);
+    render(<ContentMenu moderation="visible" onReport={vi.fn()} viewer={viewer()} />);
     await open();
     expect(screen.getByRole("menu")).toBeInTheDocument();
     await userEvent.keyboard("{Escape}");

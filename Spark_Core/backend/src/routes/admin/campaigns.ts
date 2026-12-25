@@ -87,6 +87,7 @@ function cursorCondition(cursor: Cursor | null): SQL | undefined {
 const campaignNotFound: Mapped = [404, "Not Found", "campaign_not_found", "Campaign does not exist."];
 const reviewAnswer = answers("staff_review_campaign", ["ok"], {
   not_found: campaignNotFound,
+  own_workspace: [403, "Forbidden", "own_workspace", "You belong to the workspace behind this campaign, so another staff member has to review it."],
   not_pending: [409, "Conflict", "campaign_not_pending", "Only campaigns awaiting review can be approved or rejected."],
   community_unavailable: [409, "Conflict", "community_unavailable", "The community is frozen or archived, so this campaign cannot be approved. It can still be rejected."],
 });

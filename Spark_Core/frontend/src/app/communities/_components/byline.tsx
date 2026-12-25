@@ -1,16 +1,18 @@
 import { initialsOf } from "../community-card";
 import { formatDate, formatRelative } from "../format";
-import type { ContentAuthor } from "../_lib/content-api";
+import type { ContentAuthor, Moderation } from "../_lib/content-api";
 
 interface BylineProps {
   author: ContentAuthor;
   createdAt: string;
   editedAt: string | null;
-  hidden: boolean;
+  moderation: Moderation;
 }
 
+export const HIDDEN_LABEL: Record<Exclude<Moderation, "visible">, string> = { hidden: "Hidden", hidden_by_staff: "Hidden by Spark" };
+
 /** Initials avatar, author name, relative time, and the Edited and Hidden labels. */
-export function Byline({ author, createdAt, editedAt, hidden }: BylineProps) {
+export function Byline({ author, createdAt, editedAt, moderation }: BylineProps) {
   return (
     <div className="circleByline">
       <span aria-hidden="true" className="circleAvatar">
@@ -22,7 +24,7 @@ export function Byline({ author, createdAt, editedAt, hidden }: BylineProps) {
           {formatRelative(createdAt) ?? ""}
         </time>
         {editedAt && <span className="circleBylineTag">Edited</span>}
-        {hidden && <span className="circleBylineTag circleBylineHidden">Hidden</span>}
+        {moderation !== "visible" && <span className="circleBylineTag circleBylineHidden">{HIDDEN_LABEL[moderation]}</span>}
       </span>
     </div>
   );

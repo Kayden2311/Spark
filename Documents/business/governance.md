@@ -26,17 +26,14 @@ Staff roles are global and separate from workspace and community roles. Stories:
 | GOV-6 | Only an active community can be featured. Freezing or archiving removes the feature; restoring starts from archived. | `staff_moderate_community`, `invalid_transition` | "records every governance action in an append-only audit log in the same transaction" |
 | GOV-7 | A report is resolved once. | `staff_resolve_report`, `already_closed` | "applies governance writes with version bumps, state guards and audit records" |
 | GOV-8 | Only a pending campaign is reviewed, and it is approved only while its community is live. | `staff_review_campaign`, `community_unavailable` | "serializes campaign approval with a concurrent community freeze" |
+| GOV-9 | Staff do not dismiss reports about their own content, keep it, or show it again. Another staff member decides. Hiding it themselves is fine. | `staff_resolve_report`, `own_content` | "keeps staff from clearing reports on their own content" |
+| GOV-10 | When staff hide content, every open report on it is resolved, each with its own record. Dismissing or keeping closes one report. | `staff_resolve_report`, `moderation_actions` | "closes every open report when staff hide content" |
+| GOV-11 | What staff hid, only staff show again, from any resolved report on it. The community cannot. | `staff_resolve_report`, `ws_moderate_content`, `hidden_by_staff` | "lets only staff show again what staff hid" |
+| GOV-12 | Nobody who belongs to the advertiser's workspace, even while suspended there, approves or rejects its campaign. | `staff_review_campaign`, `own_workspace` | "refuses a campaign review by someone from the advertiser's workspace" |
 
-## Conflicts
-
-Each was reproduced against the database on 2026-12-25 and is waiting for a decision.
-
-- **Staff can clear reports about themselves.** CNT-10 stops a community moderator from doing that, but `staff_resolve_report` lets a staff member dismiss a report on their own post.
-- **Staff hiding leaves other reports open.** CNT-9 resolves every open report on hidden content. Staff hiding through one report leaves the others on the same post in the queue.
-- **A community can undo a staff decision.** After staff hide a post, the community's own owner or moderator can restore it, even when they wrote it (`ws_moderate_content`).
-- **Campaign self-review.** [promotion-schema.md](../architecture/promotion-schema.md) says a reviewer who belongs to the advertiser's workspace is refused. `staff_review_campaign` accepts them.
+GOV-9 to GOV-12 were decided on 2026-12-25. With a single staff member, a report on that person's content waits for the community's moderators, and their own workspace's campaigns wait for a second staff member.
 
 ## Not built
 
-- Staff act on content only through an open report. Once its reports are closed, they can no longer hide or restore it.
+- Staff act on content only through a report. They cannot hide something nobody reported, and once its reports are closed they cannot show again what the community hid.
 - Staff access has no second factor.

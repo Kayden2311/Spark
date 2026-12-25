@@ -21,20 +21,40 @@ import { ReportInsights } from "./report-insights";
 /** The period the queue numbers and charts cover. */
 const STATS_DAYS = 30;
 const STATUSES: readonly ReportStatus[] = ["open", "reviewing", "resolved", "dismissed"];
-type ReportAction = "hide" | "restore" | "dismiss";
+type ReportAction = "hide" | "keep" | "dismiss" | "show";
 
-const ACTIONS: Record<ReportAction, { key: string; label: string; title: string; description: string; tone: "primary" | "danger"; done: string; templates: string[] }> = {
+interface ActionCopy {
+  /** What the API calls it. */
+  sends: "hide" | "restore" | "dismiss";
+  key: string;
+  button: string;
+  buttonClass: string;
+  label: string;
+  title: string;
+  description: string;
+  tone: "primary" | "danger";
+  done: string;
+  templates: string[];
+}
+
+const ACTIONS: Record<ReportAction, ActionCopy> = {
   hide: {
+    sends: "hide",
     key: "h",
+    button: "Hide content",
+    buttonClass: "admBtnDanger",
     label: "Hide content",
     title: "Hide this content?",
-    description: "The content is hidden from members and the report is marked resolved.",
+    description: "The content is hidden from members, and every open report on it is resolved. Only staff can show it again.",
     tone: "danger",
-    done: "Content hidden and report resolved.",
+    done: "Content hidden and its open reports resolved.",
     templates: ["Spam or unsolicited promotion.", "Harassment or a personal attack.", "Misinformation that could cause harm.", "Repeated off-topic posting after warnings."],
   },
-  restore: {
+  keep: {
+    sends: "restore",
     key: "e",
+    button: "Keep",
+    buttonClass: "admBtnSecondary",
     label: "Keep content",
     title: "Keep this content visible?",
     description: "The content stays visible (and is restored if it was hidden). The report is marked resolved.",
@@ -43,7 +63,10 @@ const ACTIONS: Record<ReportAction, { key: string; label: string; title: string;
     templates: ["Reviewed: within the community guidelines.", "A disagreement, not a policy violation."],
   },
   dismiss: {
+    sends: "dismiss",
     key: "d",
+    button: "Dismiss",
+    buttonClass: "admBtnSecondary",
     label: "Dismiss report",
     title: "Dismiss this report?",
     description: "Use this when the report is not a policy violation. The content is not changed.",
@@ -51,13 +74,39 @@ const ACTIONS: Record<ReportAction, { key: string; label: string; title: string;
     done: "Report dismissed.",
     templates: ["Not a policy violation.", "Duplicate of a report already handled.", "Not enough detail to act on."],
   },
+  show: {
+    sends: "restore",
+    key: "e",
+    button: "Show again",
+    buttonClass: "admBtnSecondary",
+    label: "Show again",
+    title: "Show this content again?",
+    description: "Members see the content again. The report stays resolved.",
+    tone: "primary",
+    done: "Content is visible again.",
+    templates: ["Reviewed again: within the community guidelines.", "Hidden by mistake."],
+  },
 };
+
+/** What staff can do with a report now. Once it is closed, only what staff hid can still change. */
+function actionsFor({ status, target }: Report): ReportAction[] {
+  if (status === "open" || status === "reviewing") return ["dismiss", "keep", "hide"];
+  return status === "resolved" && target.moderationStatus === "hidden_by_staff" ? ["show"] : [];
+}
+
+const sameTarget = (a: Report, b: Report) => a.target.kind === b.target.kind && a.target.id === b.target.id;
+
+const TARGET_STATE = {
+  visible: { label: "Content visible", tone: "green" },
+  hidden: { label: "Hidden by the community", tone: "red" },
+  hidden_by_staff: { label: "Hidden by staff", tone: "red" },
+} as const;
 
 const SHORTCUTS: Array<[string, string]> = [
   ["J or ↓", "Next report"],
   ["K or ↑", "Previous report"],
   ["H", "Hide content"],
-  ["E", "Keep content"],
+  ["E", "Keep content, or show it again"],
   ["D", "Dismiss report"],
   ["?", "Show or hide shortcuts"],
 ];
@@ -171,7 +220,9 @@ function TriageDesk() {
 
   const act = useCallback((report: Report, action: ReportAction) => {
     const copy = ACTIONS[action];
-    const next = items[items.indexOf(report) + 1] ?? items[items.indexOf(report) - 1];
+    const at = items.indexOf(report);
+    const closes = (item: Report) => (action === "hide" ? sameTarget(item, report) : item.id === report.id);
+    const next = items.slice(at + 1).find((item) => !closes(item)) ?? items.slice(0, at).reverse().find((item) => !closes(item));
     setDialog({
       title: copy.title,
       description: (
@@ -184,20 +235,25 @@ function TriageDesk() {
       tone: copy.tone,
       templates: copy.templates,
       onConfirm: async (reason) => {
-        await adminApi(`/reports/${report.id}/actions`, { method: "POST", body: { action, reason } }).catch((error: unknown) => reloadIfStale(error, list.reload));
-        list.update(report.id, () => null);
-        setSelectedId(next?.id ?? null);
+        await adminApi(`/reports/${report.id}/actions`, { method: "POST", body: { action: copy.sends, reason } }).catch((error: unknown) => reloadIfStale(error, list.reload));
+        if (action === "show") {
+          for (const item of loaded.filter((other) => sameTarget(other, report))) list.update(item.id, (row) => ({ ...row, target: { ...row.target, moderationStatus: "visible" } }));
+        } else {
+          for (const item of loaded.filter(closes)) list.update(item.id, () => null);
+          setSelectedId(next?.id ?? null);
+        }
         refreshOverview();
         stats.reload();
         notify(copy.done);
       },
     });
-  }, [items, list, notify, refreshOverview, stats]);
+  }, [items, list, loaded, notify, refreshOverview, stats]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target) || document.querySelector("[aria-modal='true']")) return;
       const key = event.key.toLowerCase();
+      const action = selected && actionsFor(selected).find((candidate) => ACTIONS[candidate].key === key);
       if (key === "?") {
         setHelp((value) => !value);
       } else if (key === "j" || key === "arrowdown") {
@@ -206,8 +262,8 @@ function TriageDesk() {
       } else if (key === "k" || key === "arrowup") {
         if (!selected) return;
         select(items[Math.max(0, index - 1)]);
-      } else if (selected && actionable(selected) && (key === "h" || key === "e" || key === "d")) {
-        act(selected, key === "h" ? "hide" : key === "e" ? "restore" : "dismiss");
+      } else if (selected && action) {
+        act(selected, action);
       } else {
         return;
       }
@@ -292,7 +348,7 @@ function TriageDesk() {
                     <span className="admTriageItemTitle">{report.target.title ?? excerpt(report.target.body, 70)}</span>
                     <span className="admTriageItemMeta">
                       {report.community.name}
-                      {report.target.moderationStatus === "hidden" && <Badge tone="red">Hidden</Badge>}
+                      {report.target.moderationStatus !== "visible" && <Badge tone="red">Hidden</Badge>}
                     </span>
                     {actionable(report) && <AgeBar report={report} />}
                   </button>
@@ -316,13 +372,13 @@ function TriageDesk() {
                   <h2>Reported for {humanize(selected.reasonCode).toLowerCase()}</h2>
                   <div className="admBadgeRow">
                     <Badge tone={REPORT_STATUS[selected.status].tone}>{REPORT_STATUS[selected.status].label}</Badge>
-                    <Badge tone={selected.target.moderationStatus === "hidden" ? "red" : "green"}>{selected.target.moderationStatus === "hidden" ? "Content hidden" : "Content visible"}</Badge>
+                    <Badge tone={TARGET_STATE[selected.target.moderationStatus].tone}>{TARGET_STATE[selected.target.moderationStatus].label}</Badge>
                   </div>
                 </div>
                 <span className="admTriagePosition">{index + 1} of {items.length}{list.hasMore ? "+" : ""}</span>
               </div>
               <div className="admTriageBody">
-                <ReportContent key={`content-${selected.id}`} report={selected} />
+                <ReportContent key={`content-${selected.id}-${selected.target.moderationStatus}`} report={selected} />
                 {selected.details && (
                   <div className="admTriageNote">
                     <span>Reporter&apos;s note</span>
@@ -339,11 +395,16 @@ function TriageDesk() {
                 />
                 <p className="admMuted admSmall">The reporter&apos;s identity is visible only to staff who handle reports.</p>
               </div>
-              {actionable(selected) && (
+              {actionsFor(selected).length > 0 && (
                 <div className="admTriageActions">
-                  <button aria-keyshortcuts="D" className="admBtn admBtnSecondary" onClick={() => act(selected, "dismiss")} type="button">Dismiss <kbd>D</kbd></button>
-                  <button aria-keyshortcuts="E" className="admBtn admBtnSecondary" onClick={() => act(selected, "restore")} type="button">Keep <kbd>E</kbd></button>
-                  <button aria-keyshortcuts="H" className="admBtn admBtnDanger" onClick={() => act(selected, "hide")} type="button">Hide content <kbd>H</kbd></button>
+                  {actionsFor(selected).map((action) => {
+                    const { button, buttonClass, key } = ACTIONS[action];
+                    return (
+                      <button aria-keyshortcuts={key.toUpperCase()} className={`admBtn ${buttonClass}`} key={action} onClick={() => act(selected, action)} type="button">
+                        {button} <kbd>{key.toUpperCase()}</kbd>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </>

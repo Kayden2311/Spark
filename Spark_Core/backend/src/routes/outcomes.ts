@@ -9,8 +9,8 @@ export const WRITE_OUTCOMES = {
   // Staff
   staff_grant_role: ["granted", "exists", "not_found"],
   staff_moderate_community: ["ok", "invalid_transition", "not_found"],
-  staff_resolve_report: ["ok", "already_closed", "not_found"],
-  staff_review_campaign: ["ok", "community_unavailable", "not_found", "not_pending"],
+  staff_resolve_report: ["ok", "already_closed", "not_found", "own_content"],
+  staff_review_campaign: ["ok", "community_unavailable", "not_found", "not_pending", "own_workspace"],
   staff_revoke_role: ["revoked", "last_super_admin", "not_found"],
   staff_set_user_status: ["ok", "unchanged", "forbidden", "last_super_admin", "not_found", "self"],
   // Workspaces and members
@@ -55,7 +55,7 @@ export const WRITE_OUTCOMES = {
   ws_delete_post: ["ok", "not_author", "not_found"],
   ws_join_community: ["joined", "already_member", "community_frozen", "membership_suspended", "not_found", "request_required"],
   ws_leave_community: ["ok", "last_owner", "not_found"],
-  ws_moderate_content: ["ok", "unchanged", "forbidden", "not_found"],
+  ws_moderate_content: ["ok", "unchanged", "forbidden", "hidden_by_staff", "not_found"],
   ws_remove_community_member: ["ok", "forbidden", "last_owner", "not_found"],
   ws_report_content: ["reported", "already_reported", "not_found", "own_content"],
   ws_request_community_membership: ["requested", "already_pending", "already_member", "community_frozen", "join_instead", "membership_suspended", "not_found", "request_cooldown"],

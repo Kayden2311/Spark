@@ -401,6 +401,16 @@ Fixes to `0034`, `CREATE OR REPLACE` with unchanged signatures.
 - **`ws_moderate_content`** (`CREATE OR REPLACE` from the `0034` body, signature unchanged): `dismiss` answers `forbidden` when the target's author is the actor, so a moderator cannot clear reports on their own content (another moderator can). `hide` and `restore` of one's own content stay allowed.
 - **`ws_join_community`** is unchanged: a public, unfrozen community joins an actor with a pending request and sets that request to `withdrawn` (the case of a private community made public while frozen).
 
+## Staff decisions (`0039_staff_decisions.sql`)
+
+The rules are GOV-9 to GOV-12 in [governance](../business/governance.md). Signatures are unchanged.
+
+- **`moderation_status`** on `posts` and `post_comments` gains `hidden_by_staff`. Readers compare with `visible`, so both kinds stay hidden for them. Content that staff had hidden and nobody restored since is moved to the new value, with its `version` advanced by one.
+- **`staff_resolve_report`** → `ok | already_closed | not_found | own_content`. `hide` sets `hidden_by_staff` and resolves every open report on the content, with one `moderation_actions` row each. `restore` also accepts a resolved report while the content is `hidden_by_staff`. The audit row counts the reports it closed (`reportsClosed`).
+- **`ws_moderate_content`** gains the outcome `hidden_by_staff`, for `restore` of what staff hid. `hide` on such content still resolves its open reports and leaves the status alone.
+- **`staff_review_campaign`** gains `own_workspace`, for a reviewer with an active or suspended membership in the campaign's workspace.
+- **`staff_report_context`** and **`staff_user_risk`** count both kinds of hidden content.
+
 ## Scope and assumptions
 
 Context defines community discovery, membership, posts, workspaces, tasks, notifications, and moderation (US-01 through US-07). The user additionally requests Google/other login providers, startup connections, Jira-like Kanban, schedule control, subscriptions, and promotions. These extensions do not silently change the existing MVP definition.
@@ -463,7 +473,7 @@ Connection requests/decisions require active endpoint owners/admins. Recipient a
 | community_topics | tenant_id, community_id, topic_id | PK (tenant_id,community_id,topic_id). |
 | community_memberships | id, tenant_id, community_id, user_id, role text, status text, joined_at timestamptz, left_at timestamptz? | UNIQUE (tenant_id,community_id,user_id); owner/moderator/member; active/suspended/left. Does not require workspace membership. |
 | community_join_requests | id, tenant_id, community_id, user_id, message text?, status text, reviewed_by_user_id?, reviewed_at timestamptz? | Pending/approved/rejected/withdrawn; partial UNIQUE (tenant_id,community_id,user_id) WHERE pending. |
-| posts | id, tenant_id, community_id, author_user_id, title text, body text, visibility text, moderation_status text, version integer, deleted_at timestamptz? | Author FK to exact community membership; public/members/hidden visibility; visible/hidden moderation status. |
+| posts | id, tenant_id, community_id, author_user_id, title text, body text, visibility text, moderation_status text, version integer, deleted_at timestamptz? | Author FK to exact community membership; public/members/hidden visibility; visible/hidden/hidden_by_staff moderation status. |
 | post_comments | id, tenant_id, community_id, post_id, author_user_id, body text, moderation_status text, version integer, deleted_at timestamptz? | Community-qualified post and author-membership FKs. Flat comments for MVP. |
 | content_reports | id, tenant_id, community_id, reporter_user_id, post_id?, comment_id?, reason_code text, details text?, status text, resolved_at timestamptz? | Exactly one target with community-qualified FK. Open/reviewing/resolved/dismissed; partial unique reporter/target while open/reviewing. |
 | moderation_actions | id, tenant_id, community_id, report_id?, post_id?, comment_id?, actor_user_id, action text, reason text | Append-only; exactly one target; hide/restore/dismiss_report. If report provided, constraint trigger enforces same report target. |

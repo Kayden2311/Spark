@@ -184,10 +184,10 @@ Every write needs a `reason`. Who may call what: [governance.md](../business/gov
 | `GET /admin/reports/{id}` | One report |
 | `GET /admin/reports/{id}/context` | Author and community context |
 | `GET /admin/reports/{id}/preview` | The reported content |
-| `POST /admin/reports/{id}/actions` | Hide, restore or dismiss |
+| `POST /admin/reports/{id}/actions` | Hide, restore or dismiss. `restore` also works on a resolved report while staff keep the content hidden. `403 own_content` for clearing one's own content |
 | `GET /admin/campaigns` | Campaigns to review |
 | `GET /admin/campaigns/{id}` | One campaign |
-| `POST /admin/campaigns/{id}/review` | Approve or reject |
+| `POST /admin/campaigns/{id}/review` | Approve or reject. `403 own_workspace` for a member of the advertiser's workspace |
 | `GET /admin/billing/overview` | Revenue snapshot |
 | `GET /admin/billing/mrr` | Monthly recurring revenue by currency |
 | `GET /admin/billing/subscriptions` | Subscriptions |

@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
 
+import { moderationStatuses } from "../../infrastructure/database/schema.js";
 import { answers } from "../outcomes.js";
 import { pageSize, toPage, withoutCursor } from "../pagination.js";
 import { problem } from "../responses.js";
@@ -49,7 +50,7 @@ const reportSchema = {
         id: { type: "string" },
         title: { type: ["string", "null"] },
         body: { type: "string" },
-        moderationStatus: { type: "string", enum: ["visible", "hidden"] },
+        moderationStatus: { type: "string", enum: moderationStatuses },
       },
     },
   },
@@ -104,7 +105,7 @@ function contentSchema(withComments: boolean) {
       id: { type: "string" },
       title: { type: ["string", "null"] },
       body: { type: "string" },
-      moderationStatus: { type: "string", enum: ["visible", "hidden"] },
+      moderationStatus: { type: "string", enum: moderationStatuses },
       deleted: { type: "boolean" },
       createdAt: { type: "string", format: "date-time" },
       author: {
@@ -135,6 +136,7 @@ const hoursOrNull = (value: string | null | undefined) => (value === null || val
 
 const resolveAnswer = answers("staff_resolve_report", ["ok"], {
   not_found: [404, "Not Found", "report_not_found", "Report does not exist."],
+  own_content: [403, "Forbidden", "own_content", "You wrote this, so another staff member has to decide. You can still hide it."],
   already_closed: [409, "Conflict", "report_already_closed", "This report has already been resolved or dismissed."],
 });
 
@@ -363,6 +365,7 @@ export function registerReportRoutes(app: FastifyInstance, guard: StaffGuard): v
     {
       config: MUTATION_RATE_LIMIT,
       schema: {
+        description: "Decides a report. hide also closes every other open report on the same content. restore works on a resolved report too, while staff keep the content hidden.",
         params: idParams,
         body: {
           type: "object",

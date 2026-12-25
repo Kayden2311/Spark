@@ -149,7 +149,7 @@ export function Comments({ postId, community, signedIn, postHidden, returnTo, co
             onDeleted={() => {
               change((all) => all.filter((existing) => existing.id !== item.id));
               // The visible count leaves hidden comments out, so deleting one changes nothing.
-              if (item.moderation !== "hidden") onCountChange(-1);
+              if (item.moderation === "visible") onCountChange(-1);
             }}
             onGone={() => setGone(true)}
           />
@@ -257,7 +257,7 @@ function CommentRow({ comment, postHidden, onCountChange, onChanged, onDeleted, 
   const [confirming, setConfirming] = useState(false);
   const [reporting, setReporting] = useState(false);
   const [moderating, setModerating] = useState<ModerateAction | null>(null);
-  const hidden = comment.moderation === "hidden";
+  const hidden = comment.moderation !== "visible";
   const changed = draft.trim().length > 0 && draft !== comment.body;
 
   const save = async () => {
@@ -285,10 +285,10 @@ function CommentRow({ comment, postHidden, onCountChange, onChanged, onDeleted, 
   return (
     <li className={`circleComment${hidden ? " circlePostCardHidden" : ""}`}>
       <div className="circlePostHead">
-        <Byline author={comment.author} createdAt={comment.createdAt} editedAt={comment.editedAt} hidden={hidden} />
+        <Byline author={comment.author} createdAt={comment.createdAt} editedAt={comment.editedAt} moderation={comment.moderation} />
         {!editing && (
           <ContentMenu
-            hidden={hidden}
+            moderation={comment.moderation}
             onDelete={() => setConfirming(true)}
             onEdit={() => {
               setDraft(comment.body);
@@ -345,7 +345,7 @@ function CommentRow({ comment, postHidden, onCountChange, onChanged, onDeleted, 
           kind="comment"
           onClose={() => setModerating(null)}
           onDone={(result) => {
-            if (result.moderation !== comment.moderation) onCountChange(result.moderation === "hidden" ? -1 : 1);
+            if (result.moderation !== comment.moderation) onCountChange(result.moderation === "visible" ? 1 : -1);
             onChanged({ ...comment, moderation: result.moderation, version: result.version });
           }}
         />

@@ -79,6 +79,7 @@ const queueResponse = {
   },
 } as const;
 
+const hiddenByStaff: Mapped = [403, "Forbidden", "hidden_by_staff", "Spark staff hid this, so only they can show it again."];
 const ownContent: Mapped = [409, "Conflict", "own_content", "You cannot report your own content."];
 
 interface QueueRow {
@@ -110,7 +111,7 @@ const targets = [
 export function registerModerationRoutes(app: FastifyInstance, guard: MemberGuard): void {
   for (const { kind, path, idParam, params, notFound } of targets) {
     const reportAnswer = answers("ws_report_content", ["reported", "already_reported"], { not_found: notFound, own_content: ownContent });
-    const moderateAnswer = answers("ws_moderate_content", ["ok", "unchanged"], { not_found: notFound, forbidden: accessDenied });
+    const moderateAnswer = answers("ws_moderate_content", ["ok", "unchanged"], { not_found: notFound, forbidden: accessDenied, hidden_by_staff: hiddenByStaff });
 
     app.post<{ Params: Record<string, string>; Body: { reason: (typeof REASONS)[number]; details?: string } }>(
       `/api/v1/${path}/reports`,
@@ -151,7 +152,7 @@ export function registerModerationRoutes(app: FastifyInstance, guard: MemberGuar
       {
         config: MUTATION_RATE_LIMIT,
         schema: {
-          description: `Hides or restores a ${kind}, or dismisses its open reports. Needs an owner or moderator role in the community. The answer carries the target's new version.`,
+          description: `Hides or restores a ${kind}, or dismisses its open reports. Needs an owner or moderator role in the community; what Spark staff hid (hidden_by_staff) only they restore. The answer carries the target's new version.`,
           params,
           querystring: noQuery,
           body: moderationBody,

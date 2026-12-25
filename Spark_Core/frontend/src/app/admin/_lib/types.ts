@@ -31,6 +31,9 @@ export interface SystemStatus {
 
 export type ReportStatus = "open" | "reviewing" | "resolved" | "dismissed";
 
+/** hidden: by the community. hidden_by_staff: by us, so only staff can show it again. */
+export type ModerationStatus = "visible" | "hidden" | "hidden_by_staff";
+
 export interface Report {
   id: string;
   status: ReportStatus;
@@ -40,7 +43,7 @@ export interface Report {
   resolvedAt: string | null;
   community: { id: string; name: string; slug: string };
   reporter: Person;
-  target: { kind: "post" | "comment"; id: string; title: string | null; body: string; moderationStatus: "visible" | "hidden" };
+  target: { kind: "post" | "comment"; id: string; title: string | null; body: string; moderationStatus: ModerationStatus };
 }
 
 export type CommunityState = "active" | "featured" | "frozen" | "archived";
@@ -299,7 +302,7 @@ export interface PreviewContent {
   id: string;
   title: string | null;
   body: string;
-  moderationStatus: "visible" | "hidden";
+  moderationStatus: ModerationStatus;
   deleted: boolean;
   createdAt?: string;
   author: { id: string; displayName: string } | null;

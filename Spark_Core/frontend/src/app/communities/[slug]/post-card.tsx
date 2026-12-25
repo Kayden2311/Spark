@@ -19,13 +19,13 @@ export const commentCountLabel = (count: number) => `${count} ${count === 1 ? "c
 /** One post in the feed: byline, title linking to the post page, an excerpt and the comment count. */
 export function PostCard({ post, slug, onEdit, onDelete, onReport, onModerate }: PostCardProps) {
   const href = `/communities/${encodeURIComponent(slug)}/posts/${encodeURIComponent(post.id)}`;
-  const hidden = post.moderation === "hidden";
+  const hidden = post.moderation !== "visible";
   return (
     <article className={`circlePostCard${hidden ? " circlePostCardHidden" : ""}`}>
       <div className="circlePostHead">
-        <Byline author={post.author} createdAt={post.createdAt} editedAt={post.editedAt} hidden={hidden} />
+        <Byline author={post.author} createdAt={post.createdAt} editedAt={post.editedAt} moderation={post.moderation} />
         <ContentMenu
-          hidden={hidden}
+          moderation={post.moderation}
           onDelete={onDelete && (() => onDelete(post))}
           onEdit={onEdit && (() => onEdit(post))}
           onModerate={onModerate && ((action) => onModerate(post, action))}

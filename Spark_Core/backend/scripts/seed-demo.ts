@@ -350,8 +350,8 @@ async function main() {
        RETURNING id`,
       Array.from({ length: 11 }, (_, column) => reportRows.map((row) => row[column])),
     );
-    if (hidePosts.length) await client.query("UPDATE spark.posts SET moderation_status = 'hidden', version = version + 1 WHERE id = ANY($1::uuid[])", [hidePosts]);
-    if (hideComments.length) await client.query("UPDATE spark.post_comments SET moderation_status = 'hidden', version = version + 1 WHERE id = ANY($1::uuid[])", [hideComments]);
+    if (hidePosts.length) await client.query("UPDATE spark.posts SET moderation_status = 'hidden_by_staff', version = version + 1 WHERE id = ANY($1::uuid[])", [hidePosts]);
+    if (hideComments.length) await client.query("UPDATE spark.post_comments SET moderation_status = 'hidden_by_staff', version = version + 1 WHERE id = ANY($1::uuid[])", [hideComments]);
 
     // ---------- community states (after content, so the posting trigger allows the history) ----------
     const byPopularity = [...communities].sort((a, b) => b.popularity - a.popularity);

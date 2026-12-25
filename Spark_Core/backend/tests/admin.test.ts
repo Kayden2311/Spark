@@ -140,6 +140,7 @@ describe("admin outcome mapping", () => {
     ["report", { method: "POST", url: `/api/v1/admin/reports/${target}/actions`, payload: { action: "dismiss", reason } }, "staff_resolve_report", "ok", 200],
     ["report", { method: "POST", url: `/api/v1/admin/reports/${target}/actions`, payload: { action: "hide", reason } }, "staff_resolve_report", "not_found", 404, "report_not_found"],
     ["report", { method: "POST", url: `/api/v1/admin/reports/${target}/actions`, payload: { action: "hide", reason } }, "staff_resolve_report", "already_closed", 409, "report_already_closed"],
+    ["report", { method: "POST", url: `/api/v1/admin/reports/${target}/actions`, payload: { action: "restore", reason } }, "staff_resolve_report", "own_content", 403, "own_content"],
     ["community", { method: "POST", url: `/api/v1/admin/communities/${target}/actions`, payload: { action: "feature", reason } }, "staff_moderate_community", "ok", 200],
     ["community", { method: "POST", url: `/api/v1/admin/communities/${target}/actions`, payload: { action: "feature", reason } }, "staff_moderate_community", "invalid_transition", 409, "invalid_transition"],
     ["community", { method: "POST", url: `/api/v1/admin/communities/${target}/actions`, payload: { action: "feature", reason } }, "staff_moderate_community", "not_found", 404, "community_not_found"],
@@ -159,6 +160,7 @@ describe("admin outcome mapping", () => {
     ["campaign", { method: "POST", url: `/api/v1/admin/campaigns/${target}/review`, payload: { decision: "reject", reason } }, "staff_review_campaign", "not_pending", 409, "campaign_not_pending"],
     ["campaign", { method: "POST", url: `/api/v1/admin/campaigns/${target}/review`, payload: { decision: "reject", reason } }, "staff_review_campaign", "not_found", 404, "campaign_not_found"],
     ["campaign", { method: "POST", url: `/api/v1/admin/campaigns/${target}/review`, payload: { decision: "approve", reason } }, "staff_review_campaign", "community_unavailable", 409, "community_unavailable"],
+    ["campaign", { method: "POST", url: `/api/v1/admin/campaigns/${target}/review`, payload: { decision: "approve", reason } }, "staff_review_campaign", "own_workspace", 403, "own_workspace"],
   ];
 
   it.each(cases)("%s: %s outcome %s maps to %i", async (_area, request, fn, outcome, status, code) => {
