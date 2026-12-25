@@ -101,7 +101,7 @@ function CommunityView() {
           table={{ columns: ["Day", "Posts", "Comments", "New members", "Reports"], rows: series.map((point) => [shortDate(point.day), point.posts, point.comments, point.newMembers, point.reportsOpened]) }}
           title="Activity"
         >
-          <TrendChart data={series as unknown as Array<Record<string, unknown>>} kind="bar" series={[{ key: "posts", ...SERIES.posts }, { key: "comments", ...SERIES.comments }]} stacked />
+          <TrendChart data={series} kind="bar" series={[{ key: "posts", ...SERIES.posts }, { key: "comments", ...SERIES.comments }]} stacked />
         </ChartCard>
         <Card title="About">
           <div className="admCardInset">
@@ -127,7 +127,7 @@ function CommunityView() {
           table={{ columns: ["Day", "New members"], rows: series.map((point) => [shortDate(point.day), point.newMembers]) }}
           title="New members"
         >
-          <TrendChart data={series as unknown as Array<Record<string, unknown>>} height={200} kind="bar" series={[{ key: "newMembers", ...SERIES.newMembers }]} />
+          <TrendChart data={series} height={200} kind="bar" series={[{ key: "newMembers", ...SERIES.newMembers }]} />
         </ChartCard>
         <Card flush subtitle={isAdmin ? "Every staff decision about this community, with the reason." : "Only admins can see the staff history."} title="Staff history">
           {!isAdmin ? (

@@ -73,7 +73,7 @@ export function ScatterPlot({ series, references = [], height = 260, xFormat = e
           <CartesianGrid stroke={CHART_INK.grid} vertical={false} />
           <XAxis axisLine={false} dataKey="x" domain={["dataMin", "dataMax"]} minTickGap={28} scale="time" tick={axis} tickFormatter={(value: number) => xFormat(value)} tickLine={false} tickMargin={8} type="number" />
           <YAxis axisLine={false} dataKey="y" tick={axis} tickFormatter={(value: number) => yFormat(value)} tickLine={false} type="number" width={52} />
-          <Tooltip content={(props) => <PointTooltip {...(props as unknown as { active?: boolean; payload?: Array<{ payload?: ScatterPoint }> })} xFormat={xFormat} yFormat={yFormat} />} cursor={{ stroke: CHART_INK.cursor, strokeWidth: 1 }} isAnimationActive={false} />
+          <Tooltip content={(props) => <PointTooltip {...props} xFormat={xFormat} yFormat={yFormat} />} cursor={{ stroke: CHART_INK.cursor, strokeWidth: 1 }} isAnimationActive={false} />
           {references.map((reference) => (
             <ReferenceLine
               key={reference.label}

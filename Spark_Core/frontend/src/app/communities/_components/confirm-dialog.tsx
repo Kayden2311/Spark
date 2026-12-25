@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { useDialog } from "../../_ui/dialog";
 import { contentErrorMessage } from "../_lib/content-api";
-import { trapDialogKeys, useDialogFocus } from "./dialog-shell";
 
 interface ConfirmDialogProps {
   /** The question, for example "Delete this post? This can't be undone." */
@@ -22,7 +22,7 @@ export function ConfirmDialog({ message, confirmLabel, onConfirm, onClose, fallb
   const cancel = useRef<HTMLButtonElement>(null);
   const messageId = useId();
 
-  useDialogFocus(cancel, fallbackFocus);
+  const dialog = useDialog({ onClose, busy, initialFocus: cancel, fallbackFocus });
 
   // Disabling the buttons while sending drops focus; after a failure put it back on Cancel.
   useEffect(() => {
@@ -42,8 +42,8 @@ export function ConfirmDialog({ message, confirmLabel, onConfirm, onClose, fallb
   };
 
   return (
-    <div className="circleDialogBackdrop" onKeyDown={(event) => trapDialogKeys(event, busy, onClose)}>
-      <div aria-describedby={messageId} aria-modal="true" className="circleDialog" role="dialog" aria-label={confirmLabel}>
+    <div className="circleDialogBackdrop">
+      <div {...dialog} aria-describedby={messageId} className="circleDialog" aria-label={confirmLabel}>
         <p className="circleDialogMessage" id={messageId}>
           {message}
         </p>

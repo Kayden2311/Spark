@@ -22,7 +22,6 @@ function greeting(hour: number): string {
   return "Good evening";
 }
 
-type Rows = Array<Record<string, unknown>>;
 
 function CommandCenter() {
   const { user } = useAuth();
@@ -87,7 +86,7 @@ function CommandCenter() {
               table={{ columns: ["Day", "Active users", "Sign-ups"], rows: series.map((point) => [shortDate(point.day), point.activeUsers, point.signups]) }}
               title="Platform activity"
             >
-              <TrendChart data={series as unknown as Rows} series={[{ key: "activeUsers", ...SERIES.activeUsers }, { key: "signups", ...SERIES.signups }]} />
+              <TrendChart data={series} series={[{ key: "activeUsers", ...SERIES.activeUsers }, { key: "signups", ...SERIES.signups }]} />
             </ChartCard>
           </Tile>
         )}
@@ -108,7 +107,7 @@ function CommandCenter() {
               table={{ columns: ["Day", "Posts", "Comments"], rows: series.map((point) => [shortDate(point.day), point.posts, point.comments]) }}
               title="Content created"
             >
-              <TrendChart data={series as unknown as Rows} height={220} kind="bar" series={[{ key: "posts", ...SERIES.posts }, { key: "comments", ...SERIES.comments }]} stacked />
+              <TrendChart data={series} height={220} kind="bar" series={[{ key: "posts", ...SERIES.posts }, { key: "comments", ...SERIES.comments }]} stacked />
             </ChartCard>
           </Tile>
         )}
@@ -125,7 +124,7 @@ function CommandCenter() {
               table={{ columns: ["Day", "Opened", "Closed", "Open at day end"], rows: flow.map((point) => [shortDate(point.day), point.opened, point.closed, point.backlog]) }}
               title="Moderation flow"
             >
-              <TrendChart data={flow as unknown as Rows} height={220} kind="line" series={[{ key: "opened", ...SERIES.reportsOpened }, { key: "closed", ...SERIES.reportsClosed }]} />
+              <TrendChart data={flow} height={220} kind="line" series={[{ key: "opened", ...SERIES.reportsOpened }, { key: "closed", ...SERIES.reportsClosed }]} />
             </ChartCard>
           </Tile>
         )}

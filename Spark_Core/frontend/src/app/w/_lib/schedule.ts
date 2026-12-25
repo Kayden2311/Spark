@@ -270,7 +270,7 @@ const FALLBACK_ZONES = ["UTC", "Europe/London", "Europe/Berlin", "Europe/Paris",
 export function zoneChoices(...extra: string[]): string[] {
   let all = FALLBACK_ZONES;
   try {
-    const supported = (Intl as unknown as { supportedValuesOf?: (key: string) => string[] }).supportedValuesOf?.("timeZone");
+    const supported = Intl.supportedValuesOf?.("timeZone");
     if (supported && supported.length > 0) all = supported;
   } catch {
     // Older engines: keep the short list.

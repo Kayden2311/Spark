@@ -9,8 +9,8 @@ import { CHART_INK, sequential } from "./palette";
 
 export { Sparkline } from "./sparkline";
 
-export interface ChartSeries {
-  key: string;
+export interface ChartSeries<Key extends string = string> {
+  key: Key;
   label: string;
   color: string;
   /** Draws a line or area outline dashed, e.g. an ideal or target line next to the actuals. */
@@ -156,7 +156,7 @@ function TooltipBox({ active, payload, label, labelFormat, valueFormat, series }
   label?: string | number;
   labelFormat: (label: string) => string;
   valueFormat: Formatter;
-  series: ChartSeries[];
+  series: readonly ChartSeries[];
 }) {
   if (!active || !payload || payload.length === 0) return null;
   const byKey = new Map(payload.map((entry) => [String(entry.dataKey), entry]));
@@ -183,7 +183,7 @@ const CHART_MARGIN = { top: 8, right: 22, bottom: 0, left: 0 } as const;
  * Y-axis width that fits the widest tick label (for example "1,000 ms"). Ticks are rounded up from the
  * largest value, so the estimate formats that value rounded up to its leading digit.
  */
-function axisWidth(data: Array<Record<string, unknown>>, series: ChartSeries[], stacked: boolean, valueFormat: Formatter) {
+function axisWidth(data: ReadonlyArray<Record<string, unknown>>, series: readonly ChartSeries[], stacked: boolean, valueFormat: Formatter) {
   let max = 0;
   for (const row of data) {
     const values = series.map((item) => Number(row[item.key] ?? 0)).filter(Number.isFinite);
@@ -195,10 +195,14 @@ function axisWidth(data: Array<Record<string, unknown>>, series: ChartSeries[], 
   return Math.min(84, Math.max(44, label.length * 7 + 12));
 }
 
-interface TrendChartProps {
-  data: Array<Record<string, unknown>>;
-  series: ChartSeries[];
-  xKey?: string;
+type FieldOf<Row> = Extract<keyof Row, string>;
+
+/** `series` and `xKey` name fields of the rows, so a renamed or misspelled field does not compile. */
+interface TrendChartProps<Row extends object> {
+  data: readonly Row[];
+  series: ReadonlyArray<ChartSeries<FieldOf<NoInfer<Row>>>>;
+  /** The field on the x axis; "day" when left out. */
+  xKey?: FieldOf<NoInfer<Row>>;
   kind?: "area" | "line" | "bar";
   stacked?: boolean;
   height?: number;
@@ -219,7 +223,7 @@ export function wrapLabel(label: string, width = 24): string[] {
   return lines;
 }
 
-function markerOnRightHalf(data: Array<Record<string, unknown>>, xKey: string, day: string): boolean {
+function markerOnRightHalf(data: ReadonlyArray<Record<string, unknown>>, xKey: string, day: string): boolean {
   const index = data.findIndex((row) => String(row[xKey]) === day);
   return data.length > 1 && index / (data.length - 1) > 0.5;
 }
@@ -239,7 +243,9 @@ function MarkerLabel({ label, end, viewBox }: { label: string; end: boolean; vie
 }
 
 /** Change over time. One y-axis only: measures of different scale go in separate charts. */
-export function TrendChart({ data, series, xKey = "day", kind = "area", stacked = false, height = 260, valueFormat = formatCount, xFormat = shortDate, markers = [] }: TrendChartProps) {
+export function TrendChart<Row extends object>({ data: rows, series, xKey: xField, kind = "area", stacked = false, height = 260, valueFormat = formatCount, xFormat = shortDate, markers = [] }: TrendChartProps<Row>) {
+  const data = rows as ReadonlyArray<Record<string, unknown>>;
+  const xKey: string = xField ?? "day";
   const reduced = useReducedMotion();
   const gradientBase = useId().replace(/:/gu, "");
   const axis = { stroke: CHART_INK.axis, fontSize: 12 };
@@ -249,7 +255,7 @@ export function TrendChart({ data, series, xKey = "day", kind = "area", stacked 
       <XAxis axisLine={false} dataKey={xKey} minTickGap={28} tick={axis} tickFormatter={(value: string) => xFormat(String(value))} tickLine={false} tickMargin={8} />
       <YAxis allowDecimals={false} axisLine={false} tick={axis} tickFormatter={(value: number) => valueFormat(value)} tickLine={false} width={axisWidth(data, series, stacked, valueFormat)} />
       <Tooltip
-        content={(props) => <TooltipBox {...(props as unknown as { active?: boolean; payload?: TooltipEntry[]; label?: string })} labelFormat={xFormat} series={series} valueFormat={valueFormat} />}
+        content={(props) => <TooltipBox {...props} labelFormat={xFormat} series={series} valueFormat={valueFormat} />}
         cursor={kind === "bar" ? { fill: "rgba(148, 163, 184, .12)" } : { stroke: CHART_INK.cursor, strokeWidth: 1 }}
         isAnimationActive={false}
       />

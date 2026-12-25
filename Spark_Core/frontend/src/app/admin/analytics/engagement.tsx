@@ -17,7 +17,6 @@ import { useQueryState } from "../_lib/use-query-state";
 
 const RETENTION_WEEKS = 8;
 type Rank = "activity" | "growth";
-type Rows = Array<Record<string, unknown>>;
 
 /** Who is active, when they show up, whether they come back, and which communities drive it. */
 export function EngagementPanel() {
@@ -118,7 +117,7 @@ export function EngagementPanel() {
             table={{ columns: ["Day", "Active users", "Sign-ups", "Sign-ins"], rows: series.map((point) => [shortDate(point.day), point.activeUsers, point.signups, point.signIns]) }}
             title="Activity trend"
           >
-            <TrendChart data={series as unknown as Rows} series={[{ key: "activeUsers", ...SERIES.activeUsers }, { key: "signups", ...SERIES.signups }]} />
+            <TrendChart data={series} series={[{ key: "activeUsers", ...SERIES.activeUsers }, { key: "signups", ...SERIES.signups }]} />
           </ChartCard>
         </Tile>
       </Bento>

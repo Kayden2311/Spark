@@ -224,7 +224,7 @@ export function SystemHealthPanel() {
             title="API traffic"
           >
             <TrendChart
-              data={series as unknown as Array<Record<string, unknown>>}
+              data={series}
               kind="bar"
               series={[{ key: "ok", label: "Successful", color: VIZ.blue }, { key: "clientErrors", label: "Client errors (4xx)", color: VIZ.yellow }, { key: "serverErrors", label: "Server errors (5xx)", color: VIZ.orange }]}
               stacked

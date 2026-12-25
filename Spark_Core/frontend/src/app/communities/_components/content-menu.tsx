@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { rememberFocus } from "../_lib/focus-return";
+import { rememberOpener } from "../../_ui/dialog";
 import type { ContentViewer } from "../_lib/content-api";
 
 export type ModerateAction = "hide" | "restore";
@@ -113,7 +113,7 @@ export function ContentMenu({ viewer, hidden, onEdit, onDelete, onReport, onMode
               aria-disabled={item.disabled || undefined}
               onClick={() => {
                 if (item.disabled) return;
-                if (item.label !== "Edit") rememberFocus(trigger.current);
+                if (item.label !== "Edit") rememberOpener(trigger.current);
                 setOpen(false);
                 item.run();
               }}

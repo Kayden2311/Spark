@@ -16,7 +16,6 @@ import { useAdminData } from "../_lib/use-admin-data";
 /** The period of the membership reads. The page has no range picker, so it says so in its subtitles. */
 export const USERS_PERIOD_DAYS = 30;
 
-type Rows = Array<Record<string, unknown>>;
 
 function useHolders(role: PlatformRole) {
   return useAdminData<Page<UserSummary>>(`/users?role=${role}&limit=100`);
@@ -122,7 +121,7 @@ function SignupsTile({ activity }: { activity: Read<ActivityResponse> }) {
       table={{ columns: ["Day", "Sign-ups"], rows: series.map((point) => [shortDate(point.day), point.signups]) }}
       title="Sign-ups"
     >
-      <TrendChart data={series as unknown as Rows} height={220} kind="bar" series={[{ key: "signups", ...SERIES.signups }]} />
+      <TrendChart data={series} height={220} kind="bar" series={[{ key: "signups", ...SERIES.signups }]} />
     </ChartCard>
   );
 }

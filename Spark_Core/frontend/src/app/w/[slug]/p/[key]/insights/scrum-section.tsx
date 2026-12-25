@@ -3,11 +3,11 @@
 import { useState } from "react";
 
 import { ChartCard, ChartLegend, GroupedBars, TrendChart, VIZ, formatCount, groupedBarsTable, shortDate, type ChartSeries } from "../../../../../_ui/viz";
-import { burndownSprints, insightPaths, percentText, unitLabel, type Burndown, type SprintOutcome, type VelocityInsights } from "../../../../_lib/insights";
+import { burndownSprints, insightPaths, percentText, unitLabel, type Burndown, type BurndownDay, type SprintOutcome, type VelocityInsights } from "../../../../_lib/insights";
 import { sprintsPath, type Sprint } from "../../../../_lib/planning";
 import { GroupHeading, useInsight, type InsightQuery } from "../../../../_components/insights/shared";
 
-const BURNDOWN_SERIES: ChartSeries[] = [
+const BURNDOWN_SERIES: Array<ChartSeries<keyof BurndownDay>> = [
   { key: "ideal", label: "Ideal", color: VIZ.violet, dashed: true },
   { key: "remaining", label: "Remaining", color: VIZ.blue },
   { key: "scope", label: "Scope", color: VIZ.orange },
@@ -89,7 +89,7 @@ function BurndownCard({ sprints }: { sprints: InsightQuery<{ items: Sprint[] }> 
       }}
       title="Sprint burndown"
     >
-      <TrendChart data={rows as unknown as Array<Record<string, unknown>>} kind="line" series={BURNDOWN_SERIES} />
+      <TrendChart data={rows} kind="line" series={BURNDOWN_SERIES} />
     </ChartCard>
   );
 }

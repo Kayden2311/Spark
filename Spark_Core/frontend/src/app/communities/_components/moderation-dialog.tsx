@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useDialog } from "../../_ui/dialog";
 import {
   contentApi,
   contentErrorMessage,
@@ -10,7 +11,6 @@ import {
   type ModerationAction,
   type ModerationResult,
 } from "../_lib/content-api";
-import { trapDialogKeys, useDialogFocus } from "./dialog-shell";
 
 interface Copy {
   title: (kind: ContentKind) => string;
@@ -69,7 +69,7 @@ export function ModerationDialog({ kind, id, action, hidden = false, onClose, on
   const reasonId = useId();
   const trimmed = reason.trim();
   const valid = trimmed.length >= MODERATION_REASON_MIN;
-  useDialogFocus(field, fallbackFocus);
+  const dialog = useDialog({ onClose, busy, initialFocus: field, fallbackFocus });
 
   // After a failed request put focus back on the reason field (the buttons were disabled while sending).
   useEffect(() => {
@@ -92,8 +92,8 @@ export function ModerationDialog({ kind, id, action, hidden = false, onClose, on
   };
 
   return (
-    <div className="circleDialogBackdrop" onKeyDown={(event) => trapDialogKeys(event, busy, onClose)}>
-      <div aria-describedby={descriptionId} aria-labelledby={titleId} aria-modal="true" className="circleDialog circleDialogWide" role="dialog">
+    <div className="circleDialogBackdrop">
+      <div {...dialog} aria-describedby={descriptionId} aria-labelledby={titleId} className="circleDialog circleDialogWide">
         <form className="circleDialogForm" noValidate onSubmit={(event) => void submit(event)}>
           <h2 className="circleDialogTitle" id={titleId}>
             {copy.title(kind)}

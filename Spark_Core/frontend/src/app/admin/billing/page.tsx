@@ -140,7 +140,7 @@ function Billing() {
           table={{ columns: ["Month", "New paid", "Cancelled"], rows: months.map((point) => [shortMonth(point.month), point.newPaid, point.churned]) }}
           title="Subscription movement"
         >
-          <TrendChart data={months as unknown as Array<Record<string, unknown>>} height={220} kind="bar" series={[{ key: "newPaid", ...SERIES.newPaid }, { key: "churned", ...SERIES.churned }]} xFormat={shortMonth} xKey="month" />
+          <TrendChart data={months} height={220} kind="bar" series={[{ key: "newPaid", ...SERIES.newPaid }, { key: "churned", ...SERIES.churned }]} xFormat={shortMonth} xKey="month" />
         </ChartCard>
         <Card subtitle="Money owed and payment failures to follow up." title="Collections">
           {!overview.data && !overview.error && <div className="admCardInset"><SkeletonRows rows={4} /></div>}

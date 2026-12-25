@@ -125,7 +125,7 @@ export default function UserDetailPage() {
           table={{ columns: ["Day", "Sign-ins", "Posts", "Comments"], rows: (activity.data?.series ?? []).filter((point) => point.signIns + point.posts + point.comments > 0).map((point) => [shortDate(point.day), point.signIns, point.posts, point.comments]) }}
           title="Activity"
         >
-          <TrendChart data={(activity.data?.series ?? []) as unknown as Array<Record<string, unknown>>} height={220} kind="bar" series={[{ key: "signIns", ...SERIES.signIns }, { key: "posts", ...SERIES.posts }, { key: "comments", ...SERIES.comments }]} stacked />
+          <TrendChart data={activity.data?.series ?? []} height={220} kind="bar" series={[{ key: "signIns", ...SERIES.signIns }, { key: "posts", ...SERIES.posts }, { key: "comments", ...SERIES.comments }]} stacked />
         </ChartCard>
         <section aria-labelledby="sessions-title" className="admCard admCardFlush">
           <div className="admCardHead">
