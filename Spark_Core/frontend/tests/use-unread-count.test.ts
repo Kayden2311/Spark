@@ -117,4 +117,20 @@ describe("useUnreadCount", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
     expect(requests).toBe(2);
   });
+
+  it("stops listening with the last page, even when that page no longer exists", async () => {
+    const { unmount } = renderHook(() => useUnreadCount());
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    unmount();
+    const page = { window, document };
+    vi.stubGlobal("window", undefined);
+    vi.stubGlobal("document", undefined);
+    const stopped = await vi.advanceTimersByTimeAsync(2000).then(() => true, (error: unknown) => error);
+    vi.stubGlobal("window", page.window);
+    vi.stubGlobal("document", page.document);
+    expect(stopped).toBe(true);
+    window.dispatchEvent(new Event("focus"));
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(requests).toBe(1);
+  });
 });

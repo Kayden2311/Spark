@@ -18,6 +18,7 @@ let count: number | null = null;
 let stopped = false;
 let timer: ReturnType<typeof setInterval> | null = null;
 let controller: AbortController | null = null;
+let pageEvents: AbortController | null = null;
 let lastEvent = 0;
 let grace: ReturnType<typeof setTimeout> | null = null;
 const listeners = new Set<() => void>();
@@ -67,8 +68,9 @@ function start() {
   lastEvent = 0;
   load();
   timer = setInterval(tick, POLL_MS);
-  window.addEventListener("focus", onVisible);
-  document.addEventListener("visibilitychange", onVisible);
+  pageEvents = new AbortController();
+  window.addEventListener("focus", onVisible, { signal: pageEvents.signal });
+  document.addEventListener("visibilitychange", onVisible, { signal: pageEvents.signal });
 }
 
 function stop() {
@@ -76,8 +78,9 @@ function stop() {
   timer = null;
   controller?.abort();
   controller = null;
-  window.removeEventListener("focus", onVisible);
-  document.removeEventListener("visibilitychange", onVisible);
+  // Runs from a timer, so the page it listened to may already be gone.
+  pageEvents?.abort();
+  pageEvents = null;
   count = null;
 }
 
