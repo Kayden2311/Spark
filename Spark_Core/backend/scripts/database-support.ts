@@ -24,9 +24,24 @@ export function localConnection(name: string): string {
   return raw;
 }
 
+/**
+ * The migrations of a folder, oldest first. Drizzle skips, without a word, one whose `when` is not later than the
+ * last one a database ran; two branches that each add "the next" migration pick the same `when`.
+ */
+export function readMigrations(folder: string) {
+  const migrations = readMigrationFiles({ migrationsFolder: folder });
+  migrations.forEach((migration, index) => {
+    const previous = migrations[index - 1];
+    if (previous && migration.folderMillis <= previous.folderMillis) {
+      throw new Error(`Migration ${index} is not newer than the one before it. Give it a later "when" in meta/_journal.json, or existing databases will skip it.`);
+    }
+  });
+  return migrations;
+}
+
 export async function applyMigrations(client: Client, folder: string, namespace = "spark", journal = "spark_migrations") {
   if (!/^[a-z][a-z0-9_]*$/u.test(namespace) || !/^[a-z][a-z0-9_]*$/u.test(journal)) throw new Error("Invalid schema identifier");
-  const migrations = readMigrationFiles({ migrationsFolder: folder });
+  const migrations = readMigrations(folder);
   await client.query("SET ROLE spark_owner");
   await client.query("SET lock_timeout = '5s'");
   await client.query("SET statement_timeout = '60s'");

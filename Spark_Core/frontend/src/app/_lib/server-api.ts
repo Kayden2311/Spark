@@ -1,7 +1,5 @@
 import { headers } from "next/headers";
-
-/** Where the API listens from the server's point of view (the browser reaches it through the /api proxy). */
-const apiOrigin = () => process.env.SPARK_API_ORIGIN ?? "http://127.0.0.1:4000";
+import { apiOrigin } from "./api-origin";
 
 export interface ServerResult {
   /** The HTTP status, or 0 when the API could not be reached in time. */
