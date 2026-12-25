@@ -7099,7 +7099,7 @@ describe("Community reports and moderation", () => {
     expect(await moderationOn(post)).toEqual([]);
     // Hiding it is fine; bringing it back again is not theirs to decide.
     expect(await decide(reports.post, "hide")).toBe("ok");
-    expect(await decide(reports.post, "restore")).toBe("own_content");
+    expect(await decide(reports.post, "show_again")).toBe("own_content");
     expect(await postRow(post)).toMatchObject({ moderation_status: "hidden_by_staff", version: 2 });
   });
 
@@ -7129,19 +7129,44 @@ describe("Community reports and moderation", () => {
       for (const who of [moderator, host.owner]) expect(await moderateContent(who, kind, target, "restore")).toEqual(refusedModeration("hidden_by_staff"));
       expect(await moderateContent(moderator, kind, target, "hide")).toEqual({ outcome: "unchanged", moderation_status: "hidden_by_staff", reports_closed: 0 });
       expect(await row(target)).toMatchObject({ moderation_status: "hidden_by_staff", version: 2 });
-      expect(await decide(id, "dismiss_report")).toBe("already_closed");
-      expect(await decide(id, "restore")).toBe("ok");
+      // A colleague whose page still shows the open report cannot undo the decision by accident.
+      for (const stale of ["dismiss_report", "restore", "hide"]) expect(await decide(id, stale)).toBe("already_closed");
+      expect(await decide(id, "show_again")).toBe("ok");
       expect(await row(target)).toMatchObject({ moderation_status: "visible", version: 3 });
       expect((await reportsOn(target))[0]).toMatchObject({ status: "resolved" });
       expect((await moderationOn(target)).map((entry) => [entry.report_id, entry.action])).toEqual([[id, "hide"], [id, "restore"]]);
       expect((await auditOf(id)).map((entry) => [entry.action, entry.metadata.reportsClosed])).toEqual([["report.hide", 1], ["report.restore", 0]]);
-      expect(await decide(id, "restore")).toBe("already_closed");
+      expect(await decide(id, "show_again")).toBe("not_hidden");
     }
     // What the community hides stays the community's decision.
     const own = await plantPost(host, community, author.id), closed = await report(reporters[0], "post", own);
     expect((await moderateContent(moderator, "post", own, "hide")).outcome).toBe("ok");
-    expect(await decide(closed, "restore")).toBe("already_closed");
+    expect(await decide(closed, "show_again")).toBe("not_hidden");
     expect(await moderateContent(moderator, "post", own, "restore")).toEqual({ outcome: "ok", moderation_status: "visible", reports_closed: 0 });
+  });
+
+  it("lets a staff decision wait for the community before it holds the content", async () => {
+    const { host, staff, author, reporters, community, report } = await staffDecisions("Lock order");
+    const post = await plantPost(host, community, author.id), id = await report(reporters[0], "post", post);
+    const deciding = new pg.Client({ connectionString: localConnection("DATABASE_URL"), connectionTimeoutMillis: 5000 });
+    await deciding.connect();
+    await owner.query("SET ROLE spark_owner");
+    try {
+      await owner.query("BEGIN");
+      await owner.query(`SELECT 1 FROM ${table("communities")} WHERE id=$1 FOR UPDATE`, [community]);
+      await deciding.query("BEGIN");
+      await deciding.query("SELECT set_config('spark.session_token_hash',$1,true)", [staff.token.toString("hex")]);
+      const pid = await backendPid(deciding);
+      const refused = expect(deciding.query(`SELECT ${fn("staff_resolve_report")}($1,'hide','Checked by staff')`, [id])).rejects.toMatchObject({ code: "42501" });
+      expect(await waitUntilBlocked(pid)).toBe(true);
+      // Holding the post here is what made decisions deadlock with people joining and leaving.
+      expect((await owner.query(`SELECT 1 FROM ${table("posts")} WHERE id=$1 FOR UPDATE NOWAIT`, [post])).rowCount).toBe(1);
+      // A role revoked during the wait is a missing role.
+      await owner.query(`UPDATE ${table("platform_role_assignments")} SET revoked_at=now() WHERE user_id=$1`, [staff.id]);
+      await owner.query("COMMIT");
+      await refused;
+    } finally { await owner.query("ROLLBACK"); await deciding.end(); }
+    expect(await postRow(post)).toMatchObject({ moderation_status: "visible" });
   });
 
   it("marks content that staff had hidden before 0039", async () => {

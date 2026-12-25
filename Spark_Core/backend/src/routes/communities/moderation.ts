@@ -6,7 +6,7 @@ import { noQuery } from "../schemas.js";
 import { MUTATION_RATE_LIMIT } from "../session-guard.js";
 import type { MemberGuard } from "../workspace/guard.js";
 import { accessDenied, communityParams, runCommunity } from "./access.js";
-import { REPORT_RATE_LIMIT, commentNotFound, commentParams, postNotFound, postParams, runWrite } from "./content.js";
+import { REPORT_RATE_LIMIT, commentNotFound, commentParams, postNotFound, postParams } from "./content.js";
 
 // Reports and moderation: every route needs a session and answers private, no-store (the guard sets it,
 // the error handler repeats it). No response ever carries a reporter: reporters have no endpoint to read
@@ -130,7 +130,7 @@ export function registerModerationRoutes(app: FastifyInstance, guard: MemberGuar
         const member = await guard.authenticate(request, reply);
         if (!member) return reply;
         const { reason, details } = request.body;
-        const result = await runWrite(guard, request, reply, member, async (client) => {
+        const result = await guard.run(request, reply, member, async (client) => {
           const reported = await client.query<{ outcome: string; report_id: string | null }>(
             "SELECT outcome, report_id FROM spark.ws_report_content($1, $2::uuid, $3, $4)",
             [kind, request.params[idParam], reason, details ?? null],
@@ -163,7 +163,7 @@ export function registerModerationRoutes(app: FastifyInstance, guard: MemberGuar
         const member = await guard.authenticate(request, reply);
         if (!member) return reply;
         const { action, reason } = request.body;
-        const result = await runWrite(guard, request, reply, member, async (client) => {
+        const result = await guard.run(request, reply, member, async (client) => {
           const moderated = await client.query<{ outcome: string; moderation_status: string | null; reports_closed: number | null }>(
             "SELECT outcome, moderation_status, reports_closed FROM spark.ws_moderate_content($1, $2::uuid, $3, $4)",
             [kind, request.params[idParam], action, reason],

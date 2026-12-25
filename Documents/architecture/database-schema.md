@@ -411,6 +411,12 @@ The rules are GOV-9 to GOV-12 in [governance](../business/governance.md). Signat
 - **`staff_review_campaign`** gains `own_workspace`, for a reviewer with an active or suspended membership in the campaign's workspace.
 - **`staff_report_context`** and **`staff_user_risk`** count both kinds of hidden content.
 
+`0040_staff_show_again.sql` replaces `staff_resolve_report` after an independent review of `0039`:
+
+- **`show_again`** is an action of its own, for a resolved report while staff hide its content; anything else answers the new outcome `not_hidden`. `restore` is for open reports again, so a colleague's old page cannot undo a decision to hide (`already_closed`). Both are recorded as `restore`.
+- **Lock order** is workspace, community, post, comment, report, the same as `lock_community_content`. Before, decisions deadlocked with people joining and leaving the community.
+- **The role is checked again** after the locks, so a role revoked meanwhile is `42501` and not a failed insert.
+
 ## Scope and assumptions
 
 Context defines community discovery, membership, posts, workspaces, tasks, notifications, and moderation (US-01 through US-07). The user additionally requests Google/other login providers, startup connections, Jira-like Kanban, schedule control, subscriptions, and promotions. These extensions do not silently change the existing MVP definition.

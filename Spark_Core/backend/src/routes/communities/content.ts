@@ -5,7 +5,6 @@ import { readSessionTokenHash } from "../../infrastructure/database/session.js";
 import { parseIdempotencyKey } from "../../modules/work/domain/idempotency.js";
 import { communityNotFound, problem, type Mapped } from "../responses.js";
 import { idsIn, nullableString } from "../schemas.js";
-import type { Member, MemberGuard } from "../workspace/guard.js";
 import { readAs, type Viewer } from "./discovery.js";
 
 // Shared by the post and comment routes: schemas, row shapes, viewer flags and error mapping.
@@ -254,34 +253,8 @@ export const communityFrozen: Mapped = [409, "Conflict", "community_frozen", "Th
 export const contentHidden: Mapped = [409, "Conflict", "content_hidden", "Moderators hid this content; it cannot be changed."];
 export const keyReused: Mapped = [409, "Conflict", "idempotency_key_reused", "This Idempotency-Key was already used for a different request."];
 
-function isRetryable(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && (error.code === "40001" || error.code === "40P01");
-}
-
 function isNamedError(error: unknown, code: string, message: string): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === code && "message" in error && error.message === message;
-}
-
-/**
- * guard.run for the content writes: a serialization failure or deadlock (the content functions take row
- * locks in a fixed order, but a clash with membership changes can still be picked as the victim) is
- * answered 503 retry_later so the client can resend the same request.
- */
-export async function runWrite<T>(
-  guard: MemberGuard,
-  request: FastifyRequest,
-  reply: FastifyReply,
-  member: Member,
-  work: (client: PoolClient) => Promise<T>,
-): Promise<T | undefined> {
-  try {
-    return await guard.run(request, reply, member, work);
-  } catch (error) {
-    if (!isRetryable(error)) throw error;
-    reply.header("Retry-After", "1");
-    void problem(request, reply, 503, "Service Unavailable", "retry_later", "The request collided with another change. Try again.");
-    return undefined;
-  }
 }
 
 /**

@@ -9,7 +9,7 @@ export const WRITE_OUTCOMES = {
   // Staff
   staff_grant_role: ["granted", "exists", "not_found"],
   staff_moderate_community: ["ok", "invalid_transition", "not_found"],
-  staff_resolve_report: ["ok", "already_closed", "not_found", "own_content"],
+  staff_resolve_report: ["ok", "already_closed", "not_found", "not_hidden", "own_content"],
   staff_review_campaign: ["ok", "community_unavailable", "not_found", "not_pending", "own_workspace"],
   staff_revoke_role: ["revoked", "last_super_admin", "not_found"],
   staff_set_user_status: ["ok", "unchanged", "forbidden", "last_super_admin", "not_found", "self"],

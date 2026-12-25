@@ -17,6 +17,7 @@ import { registerCredentialRoutes } from "./routes/auth-credentials.js";
 import { registerAuthProxyRoutes } from "./routes/auth-proxy.js";
 import { registerAuthRoutes } from "./routes/auth.js";
 import { registerHealthRoute } from "./routes/health.js";
+import { problem } from "./routes/responses.js";
 import { RequestMetrics } from "./infrastructure/metrics.js";
 
 export interface BuildAppOptions {
@@ -55,6 +56,11 @@ interface BaseAppOptions {
   readonly redis?: Redis | undefined;
   readonly rateLimit?: boolean | undefined;
   readonly logger?: boolean | undefined;
+}
+
+/** A serialization failure or deadlock: PostgreSQL undid the whole transaction, so the same request can be sent again. */
+function isClash(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error && (error.code === "40001" || error.code === "40P01");
 }
 
 function statusCode(error: unknown): number {
@@ -124,6 +130,11 @@ async function createBaseApp(options: BaseAppOptions): Promise<FastifyInstance> 
   });
 
   app.setErrorHandler(async (error, request, reply) => {
+    if (isClash(error)) {
+      request.log.warn({ err: error }, "Two changes collided");
+      reply.header("Cache-Control", "private, no-store").header("Retry-After", "1");
+      return problem(request, reply, 503, "Service Unavailable", "retry_later", "The request collided with another change. Try again.");
+    }
     const code = statusCode(error);
     if (code >= 500) {
       request.log.error({ err: error }, "Request failed");

@@ -403,7 +403,7 @@ Common rule for every authenticated use case: the session is validated first; au
   4. The system records an event for UC-23.
 - **Failure flows**:
   - F1: Report outside scope. `404`.
-  - F2: Already resolved. Conflict, except to show again what staff hid.
+  - F2: Already resolved. Conflict. To show again what staff hid is a separate action on the resolved report.
   - F3: The actor wrote the content and wants to dismiss, keep or show it. `403 own_content`.
 - **Postconditions**: A moderation record exists for every action.
 - **Implementation notes**: Platform roles are global, so a content moderator's scope is every community and F1 does not occur yet. Each resolution also writes a `spark.platform_audit_events` row. Step 4 (UC-23 event) is not built: no notification exists for report decisions. Community-scoped resolution (Phase 2 C2, migration `0034`): active community owners and moderators list their community's open reports (`GET /api/v1/communities/{communityId}/reports`, one entry per reported post or comment, no reporter) on the Reports tab and decide with `POST /api/v1/posts/{postId}/moderation` or `POST /api/v1/comments/{commentId}/moderation` (`hide`, `dismiss` or `restore` with a reason of 3 to 500 characters); each affected report gets one `spark.moderation_actions` row in the same transaction, and a decision works while the community is frozen. Others get `403 insufficient_role`.

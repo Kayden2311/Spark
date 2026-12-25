@@ -27,7 +27,6 @@ import {
   readContent,
   readKey,
   readPostRow,
-  runWrite,
   standingFromDetail,
   toPostDetail,
   toPostSummary,
@@ -126,7 +125,7 @@ export function registerPostRoutes(app: FastifyInstance, pool: Pool, guard: Memb
       if (key === undefined) return reply;
       const { body } = request;
       const hash = requestHash(body);
-      const result = await runWrite(guard, request, reply, member, async (client) => {
+      const result = await guard.run(request, reply, member, async (client) => {
         const created = await client.query<{ outcome: string; post_id: string | null }>(
           "SELECT outcome, post_id FROM spark.ws_create_post($1::uuid, $2, $3, $4, $5)",
           [request.params.communityId, body.title, body.body, key, hash],
@@ -161,7 +160,7 @@ export function registerPostRoutes(app: FastifyInstance, pool: Pool, guard: Memb
       const expected = requireVersion(request, reply);
       if (expected === undefined) return reply;
       const { postId } = request.params;
-      const result = await runWrite(guard, request, reply, member, async (client) => {
+      const result = await guard.run(request, reply, member, async (client) => {
         const updated = await client.query<{ outcome: string }>(
           "SELECT outcome FROM spark.ws_update_post($1::uuid, $2::integer, $3, $4)",
           [postId, expected, request.body.title ?? null, request.body.body ?? null],
@@ -185,7 +184,7 @@ export function registerPostRoutes(app: FastifyInstance, pool: Pool, guard: Memb
     async (request, reply) => {
       const member = await guard.authenticate(request, reply);
       if (!member) return reply;
-      const outcome = await runWrite(guard, request, reply, member, async (client) =>
+      const outcome = await guard.run(request, reply, member, async (client) =>
         (await client.query<{ outcome: string }>("SELECT spark.ws_delete_post($1::uuid) AS outcome", [request.params.postId])).rows[0]?.outcome);
       if (reply.sent) return reply;
       const { refused } = deleteAnswer(outcome);

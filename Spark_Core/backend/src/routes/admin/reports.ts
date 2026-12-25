@@ -138,6 +138,7 @@ const resolveAnswer = answers("staff_resolve_report", ["ok"], {
   not_found: [404, "Not Found", "report_not_found", "Report does not exist."],
   own_content: [403, "Forbidden", "own_content", "You wrote this, so another staff member has to decide. You can still hide it."],
   already_closed: [409, "Conflict", "report_already_closed", "This report has already been resolved or dismissed."],
+  not_hidden: [409, "Conflict", "not_hidden", "Staff do not hide this content any more, so there is nothing to show again."],
 });
 
 export function registerReportRoutes(app: FastifyInstance, guard: StaffGuard): void {
@@ -360,17 +361,17 @@ export function registerReportRoutes(app: FastifyInstance, guard: StaffGuard): v
     },
   );
 
-  app.post<{ Params: { id: string }; Body: { action: "hide" | "restore" | "dismiss"; reason: string } }>(
+  app.post<{ Params: { id: string }; Body: { action: "hide" | "restore" | "dismiss" | "show_again"; reason: string } }>(
     "/api/v1/admin/reports/:id/actions",
     {
       config: MUTATION_RATE_LIMIT,
       schema: {
-        description: "Decides a report. hide also closes every other open report on the same content. restore works on a resolved report too, while staff keep the content hidden.",
+        description: "Decides an open report: hide also closes every other open report on the same content, restore keeps the content visible. show_again works on a resolved report while staff hide its content.",
         params: idParams,
         body: {
           type: "object",
           required: ["action", "reason"],
-          properties: { action: { type: "string", enum: ["hide", "restore", "dismiss"] }, reason: reasonProperty },
+          properties: { action: { type: "string", enum: ["hide", "restore", "dismiss", "show_again"] }, reason: reasonProperty },
           additionalProperties: false,
         },
       },
