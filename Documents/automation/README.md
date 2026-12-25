@@ -21,4 +21,4 @@ No workflow is committed: `.github/` is ignored by git and GitHub runs nothing f
 
 Pull-request code is untrusted. Use read-only tokens, isolated runners, commit-SHA-pinned actions, digest-pinned service images, structured inputs, and no production credentials. Never execute pull-request code in a privileged `pull_request_target` job. Store the tested SHA, tool versions, results, and sanitized failure artifacts.
 
-See [testing](testing.md), [code review](code-review.md), [independent review](independent-review.md), and [merging](merging.md).
+See [designing a change](design.md), [testing](testing.md), [code review](code-review.md), [independent review](independent-review.md), and [merging](merging.md).

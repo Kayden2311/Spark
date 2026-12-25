@@ -10,6 +10,8 @@ This document is the backend contract for `Spark_Core/backend`. Apply each rule 
 - Return `201` and `Location` after creation, `202` for accepted asynchronous work, and `204` only with no body.
 - Use `400`, `401`, `403`, `404`, `409`, `412`, `415`, `422`, `428`, and `429` consistently. A missing `If-Match` on a versioned update is `428 precondition_required`; a stale one is `412 version_mismatch` whose problem body also carries `current`, the up-to-date resource representation. Map dependency failures to `502`, `503`, or `504` only when their meaning is accurate.
 - Errors use `application/problem+json` with stable `type`, `title`, `status`, `code`, and `requestId`. Never expose stacks, SQL, secrets, or private fields.
+- A write answers with one word from the closed list in `src/routes/outcomes.ts`. A route says which words it accepts and gives the HTTP answer for every other one; a missing word does not compile.
+- A NUL character in a path, query or body is `400 bad_request` on every route (`src/routes/text-guard.ts`), because PostgreSQL text cannot hold one.
 - Validate path, query, headers, and body before calling a use case. Serialize responses through an explicit schema.
 - Large collections use deterministic cursor pagination with an opaque cursor and bounded `limit`.
 - Authenticated responses default to `Cache-Control: private, no-store`. Public cacheable responses declare correct `Cache-Control`, validators, and `Vary` headers.

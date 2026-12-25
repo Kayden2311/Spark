@@ -35,6 +35,7 @@ Spark helps startup communities find each other, manage members, talk, and run p
 | What to build next | `Documents/architecture/backend-delivery-backlog.md` | `Documents/plans/` |
 | Running Spark on a computer | `Spark_Core/README.md` | |
 | Putting Spark on a server | `Documents/deployment/hosting-checklist.md` | |
+| Designing a change, or a mistake that came back | `Documents/automation/design.md` | |
 | Testing, review, merging | `Documents/automation/README.md` | |
 
 Files in `Documents/plans` and dated design files record what was decided on that day. They are history, not current behavior.
@@ -75,6 +76,7 @@ Files in `Documents/plans` and dated design files record what was decided on tha
 | Promotion | A discount on a subscription | `promotions` |
 | Sponsored campaign | A paid placement for a community (not for sale yet) | `promotion_campaigns` |
 | Version | A counter that rises with every change, used to notice clashes | `version`, `ETag` |
+| Outcome | The one word a database function answers with, such as `ok` or `forbidden` | `WRITE_OUTCOMES` |
 
 Say "task", "column" and "sponsored campaign" to people. `issue`, `status` and `promotion_campaign` are names for the code only.
 
@@ -88,15 +90,21 @@ Say "task", "column" and "sponsored campaign" to people. `issue`, `status` and `
 
 ## Rules that hold everywhere
 
-1. **One workspace never sees another.** The database enforces it with row-level security, not only the code.
-2. **Not found and not allowed look the same** when saying "forbidden" would reveal that something exists.
-3. **Rules live in the database function that writes.** Routes translate its answer to HTTP; screens only hide buttons. A rule that exists only in a screen is not a rule.
-4. **Nobody overwrites a teammate silently.** Edits carry the version they were based on.
-5. **What belongs together commits together:** the change, its history, its notification and its audit row.
-6. **Nothing important is left without an owner:** the last workspace owner, community owner and super_admin cannot go.
-7. **Decisions about people and content need a reason** and leave a record.
-8. **Secrets are never stored or logged:** only hashes of passwords, session tokens and invitation links.
-9. **Errors are safe and limits are per route** (US-I1). See `Documents/architecture/rest-clean-compliance.md`.
+The right column says what stops a mistake. "Review" means nothing does yet, so look for it by hand.
+
+| # | Rule | Stopped by |
+| --- | --- | --- |
+| 1 | **One workspace never sees another.** | Row-level security, forced on every table and tested in `Spark_Core/backend/tests/database/schema.integration.ts` |
+| 2 | **Not found and not allowed look the same** when saying "forbidden" would reveal that something exists. | A test per route ("is 404 for a non-member"); a new route needs its own |
+| 3 | **Rules live in the database function that writes.** Routes translate its answer to HTTP; screens only hide buttons. A rule that exists only in a screen is not a rule. | `Spark_Core/backend/src/routes/outcomes.ts`: a route that forgets an answer does not compile, and a list that differs from the migrations fails a test |
+| 4 | **Nobody overwrites a teammate silently.** Edits carry the version they were based on. | The version check in the database function; lint sends routes to `requireVersion()`. Review: that a new edit has a version at all |
+| 5 | **What belongs together commits together:** the change, its history, its notification and its audit row. | One database function per write. Review: that a new function writes all of them |
+| 6 | **Nothing important is left without an owner:** the last workspace owner, community owner and super_admin cannot go. | The database functions, with tests |
+| 7 | **Decisions about people and content need a reason** and leave a record. | The database functions, with tests |
+| 8 | **Secrets are never stored or logged:** only hashes of passwords, session tokens and invitation links. | Tests on what is stored and returned; the log hides cookies. Review: new log lines |
+| 9 | **Errors are safe and limits are per route** (US-I1). See `Documents/architecture/rest-clean-compliance.md`. | The error handler in `Spark_Core/backend/src/app.ts`; only listed database messages reach a caller, and a test compares the list with the migrations |
+| 10 | **Text with a NUL character is a 400,** in every field of every route. | `Spark_Core/backend/src/routes/text-guard.ts` |
+| 11 | **Every modal behaves the same** for keyboard and focus. | `Spark_Core/frontend/src/app/_ui/dialog.ts`; lint refuses a modal made any other way |
 
 ## Evidence words
 
