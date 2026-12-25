@@ -7,8 +7,20 @@ Use independent review for authentication, authorization, RLS, migrations, CI po
 - A reviewer must not have authored the implementation.
 - First-pass reviewers receive the same immutable snapshot, a neutral brief, and fresh context.
 - Do not share author conclusions or another reviewer's findings before both first passes finish.
-- Reviewers are read-only and disclose prior involvement.
+- Reviewers do not change the code under review; they reproduce problems in a worktree of their own. They disclose prior involvement.
 - Reports include evidence, severity, confidence, scope, and limitations. There is no finding quota.
+
+## Try to break it
+
+Reading finds what looks wrong; running finds what is wrong. Each reviewer gets the scope, the intent of the change and this task:
+
+> Break this change. Prove each finding with a run against the real code: a failing test, a script, or output that shows the wrong behavior. Report the title, the exact command, what it printed, and what the intent requires. Leave out what you did not run, and what only a future change would make matter. No findings is a valid result.
+
+Give the reviewers different questions, for example correctness, permissions and migrations. For a change that looks small, ask what it breaks elsewhere: the callers, the JSON other code reads, the rows that already exist.
+
+Whoever collects the reports runs each command again. A finding stays when the output shows the failure and the failure breaks the intent. Findings with one cause become one finding. The report also counts what was dropped and why.
+
+## After the reports
 
 The author fixes confirmed findings and records the new snapshot. A fresh reviewer verifies the fix. Use an adjudicator only for a material disagreement after first-pass reports are sealed. Adjudication follows source evidence or a reproducible test, never majority vote.
 

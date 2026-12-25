@@ -30,6 +30,10 @@ The backend runs as three processes from one build (see [database schema: runtim
 - [ ] **Run a single worker instance**, or accept occasional duplicate emails. Claims use `SKIP LOCKED` and leases, so several workers never lose events, but delivery is at least once: an event whose lease expires mid-send can be sent again, and each send issues a new invitation link that replaces the previous one.
 - [ ] **Do not deploy Mailpit.** It is the local development SMTP catcher only and keeps no messages across restarts.
 
+## Web app
+
+- [ ] **Set `SPARK_API_ORIGIN` to the address where the web server reaches the API, for `next build` as well as at run time.** The build fixes the target of the `/api` proxy. Without it, both use `http://127.0.0.1:4000`.
+
 ## Verify after deploying
 
 - [ ] `GET /health` returns 200 on the API, and on the auth process from inside the private network only.
