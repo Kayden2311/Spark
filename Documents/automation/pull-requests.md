@@ -1,12 +1,28 @@
 # Pull requests
 
-A pull request is opened, watched and merged. Each step has its own permission: being asked to open one is not being asked to merge it.
+A pull request is opened, watched and merged. Each step has its own permission: being asked to open one is not being asked to merge it. The exception is a [low-risk change](#low-risk-changes-merge-by-themselves).
 
 ## Open
 
 1. One purpose per pull request. A second bug found on the way gets its own commit, or its own pull request when it is large.
 2. Run `pnpm check` and `pnpm --filter @spark/backend test:database` on the commit you push, and `pnpm check:dependencies` when the lockfile changed.
 3. Fill in `.github/pull_request_template.md`. **Blast radius** names what else could break and the one fact that makes the change safe, with how it was proven. **Verification** says what was not tried.
+
+### Names
+
+Commits and pull request titles have the same form: `type(scope): description`, for example `fix(admin): name the audit filter correctly`. The scope is one lower-case word for the part that changed, such as `auth`, `admin`, `db` or `web`; leave it out when there is no single one. The description has no full stop at the end.
+
+| Type | For |
+| --- | --- |
+| `feat` | Something people can do or see that they could not before |
+| `fix` | A mistake corrected |
+| `docs` | Documents only |
+| `test` | Tests only |
+| `refactor`, `perf` | Same behavior with a different structure, or faster |
+| `chore`, `build`, `ci` | Upkeep, dependencies and builds, GitHub checks |
+| `revert` | An earlier change taken back |
+
+The check `Title` (`.github/workflows/title.yml`) fails for a title in another form. Nothing checks commits, so look at `git log` before writing one.
 
 ## Watch
 
@@ -21,7 +37,7 @@ Changes to accounts, permissions, money or data that a comment asks for go to a 
 
 ## Merge
 
-Merge only the exact commit that passed the checks and the review, when a person says so.
+Merge only the exact commit that passed the checks and the review, when a person says so or the change is low-risk as described below.
 
 A candidate is eligible when:
 
@@ -40,6 +56,29 @@ gh pr merge <number> --squash --match-head-commit <sha>
 - **Afterwards:** check that the pull request says merged and that `main` holds what was tested. Tell people when they have to run `db:migrate`.
 - **Under time pressure:** the same rules. An emergency needs a named owner, a reason, a record, and a review afterwards.
 
+## Low-risk changes merge by themselves
+
+Decided by the owner on 2026-12-26. When a person asked for the change and it is finished, an agent may commit, push, open the pull request and turn on auto-merge without asking again. GitHub then merges it once the three checks pass.
+
+```bash
+gh pr merge <number> --squash --auto --match-head-commit <sha>
+```
+
+| Low-risk: may merge by itself | Waits for a person's yes |
+| --- | --- |
+| Documents that describe what exists | Accounts, sessions, permissions, row-level security |
+| Styles and wording on a screen | Anything in `Spark_Core/backend/drizzle` |
+| A small fix with a test that failed before it | Money: plans, payments, campaigns |
+| Tests that are added | `.github`, `Spark_Core/scripts`, dependencies, settings |
+| | `AGENTS.md`, `CLAUDE.md`, skills and `Documents/automation`: the rules agents work by |
+| | A change to a business rule, or one that deletes data |
+
+- One file from the right column is enough to make the whole pull request wait. When in doubt, it waits.
+- Everything under "Before saying that something is done" in [AGENTS.md](../../AGENTS.md) still applies first. The checks do not see whether a screen looks right: look at it.
+- Turn auto-merge off (`gh pr merge <number> --disable-auto`) when a comment or a finding arrives, and when a new commit adds something from the right column.
+- One pull request at a time: a branch may be behind `main`, so two that pass alone can fail together.
+- Afterwards, tell the person what was merged.
+
 ## What GitHub enforces
 
-The ruleset "main: checks must be green" lets a commit into `main` only when `Code`, `Database` and `Dependencies` passed on it, whoever or whatever wrote it, with no exception for owners. It does not ask for a review, and a branch may be behind `main`. It is a repository setting, not a file.
+The ruleset "main: checks must be green" lets a commit into `main` only when `Code`, `Database` and `Dependencies` passed on it, whoever or whatever wrote it, with no exception for owners. `Title` is not in that list, so a merge does not wait for it. The ruleset does not ask for a review, and a branch may be behind `main`. It is a repository setting, not a file.
