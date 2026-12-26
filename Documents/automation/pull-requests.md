@@ -58,7 +58,16 @@ gh pr merge <number> --squash --match-head-commit <sha>
 
 ## Low-risk changes merge by themselves
 
-Decided by the owner on 2026-12-26. When a person asked for the change and it is finished, an agent may commit, push, open the pull request and turn on auto-merge without asking again. GitHub then merges it once the [required checks](#what-github-enforces) pass.
+Decided by the owner on 2026-12-26.
+
+**The clearest cases need no command.** `.github/workflows/auto-merge.yml` turns on auto-merge for a pull request of the repository's owner when every file in it is one of these:
+
+- a document in `Documents/product` or `Documents/plans`, or a `.css` file under `Spark_Core/frontend/src`, added or changed;
+- a new test file in either `tests` folder.
+
+Any other file, a deleted or renamed one included, makes it wait. When a later commit brings one in, the workflow turns off what it turned on. To hold back a pull request it would merge, open it as a draft. A merge it turned on does not start the checks again on `main`, because GitHub does not let one workflow start another; the pull request itself had passed them.
+
+**Other low-risk changes** need the command. When a person asked for the change and it is finished, an agent may commit, push, open the pull request and turn on auto-merge without asking again. GitHub then merges it once the [required checks](#what-github-enforces) pass.
 
 ```bash
 gh pr merge <number> --squash --auto --match-head-commit <sha>
