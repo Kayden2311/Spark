@@ -354,4 +354,79 @@ describe("AuthProvider session error handling", () => {
     expect(await screen.findByText("Protected workspace content")).toBeInTheDocument();
     expect(screen.getByTestId("role-count")).toHaveTextContent("0");
   });
+
+  it("finishes initial /me loading when EMAIL_UNVERIFIED_EVENT fires in flight and keeps emailVerified false", async () => {
+    let finishMe: (res: Response) => void = () => {};
+    vi.stubGlobal("fetch", vi.fn(async () => new Promise<Response>((resolve) => {
+      finishMe = resolve;
+    })));
+
+    function Probe() {
+      const { user, isLoading, isAuthenticated } = useAuth();
+      return <p data-testid="probe">{`${isLoading}|${isAuthenticated}|${user?.emailVerified}`}</p>;
+    }
+
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>,
+    );
+
+    expect(screen.getByTestId("probe")).toHaveTextContent("true|false|undefined");
+    window.dispatchEvent(new Event(EMAIL_UNVERIFIED_EVENT));
+    finishMe(okMe());
+
+    await waitFor(() => expect(screen.getByTestId("probe")).toHaveTextContent("false|true|false"));
+  });
+
+  it("returns success: false when login is superseded by SESSION_EXPIRED_EVENT", async () => {
+    let finishLogin: (res: Response) => void = () => {};
+    let loginResult: { success: boolean } | null = null;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/api/v1/me") return statusResponse(401, "unauthenticated");
+      return new Promise<Response>((resolve) => {
+        finishLogin = resolve;
+      });
+    }));
+
+    function Probe() {
+      const { login } = useAuth();
+      return <button onClick={() => void login("casey@example.com", "password1234").then((r) => { loginResult = r; })} type="button">Sign in</button>;
+    }
+
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+    finishLogin(okMe());
+
+    await waitFor(() => expect(loginResult).toEqual({ success: false, error: "Session changed. Please sign in again." }));
+  });
+
+  it("rejects whitespace-only user.id and does not fall back to user.platformRoles when top-level platformRoles is malformed", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ user: { id: "   " }, workspaces: [], platformRoles: [] }), { status: 200, headers: { "content-type": "application/json" } })));
+    const first = render(
+      <AuthProvider>
+        <ProtectedProbe />
+      </AuthProvider>,
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(/could not check your session/i);
+    first.unmount();
+
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(
+      JSON.stringify({ user: { ...ME_PAYLOAD.user, platformRoles: ["super_admin"] }, workspaces: [], platformRoles: "not-an-array" }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    )));
+    render(
+      <AuthProvider>
+        <ProtectedProbe />
+      </AuthProvider>,
+    );
+    expect(await screen.findByText("Protected workspace content")).toBeInTheDocument();
+    expect(screen.getByTestId("role-count")).toHaveTextContent("0");
+  });
 });

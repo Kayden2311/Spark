@@ -32,12 +32,14 @@ function isValidAuthUser(value: unknown): value is AuthUser {
     value !== null &&
     "id" in value &&
     typeof value.id === "string" &&
-    value.id.length > 0
+    value.id.trim().length > 0
   );
 }
 
 function readPlatformRoles(data: { platformRoles?: unknown }, user: AuthUser): string[] {
-  if (Array.isArray(data.platformRoles)) return data.platformRoles.filter((role): role is string => typeof role === "string");
+  if ("platformRoles" in data && data.platformRoles !== undefined) {
+    return Array.isArray(data.platformRoles) ? data.platformRoles.filter((role): role is string => typeof role === "string") : [];
+  }
   if (Array.isArray(user.platformRoles)) return user.platformRoles.filter((role): role is string => typeof role === "string");
   return [];
 }
@@ -145,6 +147,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isRetrying, setIsRetrying] = useState<boolean>(false);
   const hasUserRef = useRef(false);
   const requestSeq = useRef(0);
+  const unverifiedSeq = useRef(0);
   const mountedRef = useRef(true);
   const router = useRouter();
   const pathname = usePathname();
@@ -159,7 +162,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Fallback for the /me flag: any API answering 403 `email_unverified` means the person must verify first.
   useEffect(() => {
     const onUnverified = () => {
-      requestSeq.current += 1;
+      unverifiedSeq.current += 1;
       setUser((current) => (current ? { ...current, emailVerified: false } : current));
       if (window.location.pathname !== "/verify-email") router.push("/verify-email");
     };
@@ -184,10 +187,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
   }, []);
 
-  const applyMeResult = useCallback((result: MeResult) => {
+  const applyMeResult = useCallback((result: MeResult, startedUnverifiedSeq: number) => {
     if (result.kind === "ok") {
       hasUserRef.current = true;
-      setUser(result.user);
+      const keepUnverified = startedUnverifiedSeq !== unverifiedSeq.current;
+      setUser(keepUnverified ? { ...result.user, emailVerified: false } : result.user);
       setWorkspaces(result.workspaces);
       setPlatformRoles(result.platformRoles);
       setSessionError(null);
@@ -206,16 +210,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refreshSession = useCallback(async () => {
     const seq = ++requestSeq.current;
+    const seenUnverified = unverifiedSeq.current;
     const result = await fetchMe();
     if (!mountedRef.current || seq !== requestSeq.current) return;
-    applyMeResult(result);
+    applyMeResult(result, seenUnverified);
   }, [applyMeResult]);
 
   useEffect(() => {
     const seq = ++requestSeq.current;
+    const seenUnverified = unverifiedSeq.current;
     void fetchMe().then((result) => {
       if (!mountedRef.current || seq !== requestSeq.current) return;
-      applyMeResult(result);
+      applyMeResult(result, seenUnverified);
     });
   }, [applyMeResult]);
 
@@ -245,15 +251,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const payload = data as { user: AuthUser; workspaces?: unknown; workspace?: unknown; platformRoles?: unknown };
         const roles = readPlatformRoles(payload, payload.user);
         const spaces = readWorkspaces(payload);
-        if (mountedRef.current && seq === requestSeq.current) {
-          hasUserRef.current = true;
-          setUser(payload.user);
-          setWorkspaces(spaces);
-          setPlatformRoles(roles);
-          setSessionError(null);
-          setIsRetrying(false);
-          setIsLoading(false);
+        if (!mountedRef.current || seq !== requestSeq.current) {
+          return { success: false, error: "Session changed. Please sign in again." };
         }
+        hasUserRef.current = true;
+        setUser(payload.user);
+        setWorkspaces(spaces);
+        setPlatformRoles(roles);
+        setSessionError(null);
+        setIsRetrying(false);
+        setIsLoading(false);
         return { success: true, user: payload.user, platformRoles: roles };
       }
 
@@ -299,15 +306,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         const payload = data as { user: AuthUser; workspaces?: unknown; workspace?: unknown };
         const spaces = readWorkspaces(payload);
-        if (mountedRef.current && seq === requestSeq.current) {
-          hasUserRef.current = true;
-          setUser(payload.user);
-          setWorkspaces(spaces);
-          setPlatformRoles([]);
-          setSessionError(null);
-          setIsRetrying(false);
-          setIsLoading(false);
+        if (!mountedRef.current || seq !== requestSeq.current) {
+          return { success: false, error: "Session changed. Please try again." };
         }
+        hasUserRef.current = true;
+        setUser(payload.user);
+        setWorkspaces(spaces);
+        setPlatformRoles([]);
+        setSessionError(null);
+        setIsRetrying(false);
+        setIsLoading(false);
         return { success: true, user: payload.user };
       }
 
@@ -343,15 +351,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         const payload = data as { user: AuthUser; workspaces?: unknown; workspace?: unknown };
         // Same state as a password sign-up: a new account has no workspace and no platform roles yet.
-        if (mountedRef.current && seq === requestSeq.current) {
-          hasUserRef.current = true;
-          setUser(payload.user);
-          setWorkspaces(readWorkspaces(payload));
-          setPlatformRoles([]);
-          setSessionError(null);
-          setIsRetrying(false);
-          setIsLoading(false);
+        if (!mountedRef.current || seq !== requestSeq.current) {
+          return { success: false, status: 409, code: "session_changed", error: "Session changed. Please try again." };
         }
+        hasUserRef.current = true;
+        setUser(payload.user);
+        setWorkspaces(readWorkspaces(payload));
+        setPlatformRoles([]);
+        setSessionError(null);
+        setIsRetrying(false);
+        setIsLoading(false);
         return { success: true, user: payload.user };
       }
       const errData = await res.json().catch(() => ({}));
