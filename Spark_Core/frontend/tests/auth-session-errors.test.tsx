@@ -407,6 +407,39 @@ describe("AuthProvider session error handling", () => {
     await waitFor(() => expect(loginResult).toEqual({ success: false, error: "Session changed. Please sign in again." }));
   });
 
+  it("returns status 0 (not 409) when oauthSignup is superseded so OAuthSignupPage does not show account-exists copy", async () => {
+    let finishOAuth: (res: Response) => void = () => {};
+    let oauthResult: unknown = null;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/api/v1/me") return statusResponse(401, "unauthenticated");
+      return new Promise<Response>((resolve) => {
+        finishOAuth = resolve;
+      });
+    }));
+
+    function Probe() {
+      const { oauthSignup } = useAuth();
+      return <button onClick={() => void oauthSignup("Casey Member").then((r) => { oauthResult = r; })} type="button">Confirm OAuth</button>;
+    }
+
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Confirm OAuth" }));
+    window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+    finishOAuth(new Response(JSON.stringify(ME_PAYLOAD), { status: 201, headers: { "content-type": "application/json" } }));
+
+    await waitFor(() => expect(oauthResult).toEqual({
+      success: false,
+      status: 0,
+      code: "session_changed",
+      error: "Session changed. Please try again.",
+    }));
+  });
+
   it("rejects whitespace-only user.id and does not fall back to user.platformRoles when top-level platformRoles is malformed", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ user: { id: "   " }, workspaces: [], platformRoles: [] }), { status: 200, headers: { "content-type": "application/json" } })));
     const first = render(

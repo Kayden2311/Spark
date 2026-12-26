@@ -352,7 +352,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const payload = data as { user: AuthUser; workspaces?: unknown; workspace?: unknown };
         // Same state as a password sign-up: a new account has no workspace and no platform roles yet.
         if (!mountedRef.current || seq !== requestSeq.current) {
-          return { success: false, status: 409, code: "session_changed", error: "Session changed. Please try again." };
+          return { success: false, status: 0, code: "session_changed", error: "Session changed. Please try again." };
         }
         hasUserRef.current = true;
         setUser(payload.user);
