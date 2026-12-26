@@ -29,7 +29,48 @@ for (const file of [dictionary, claude]) {
 const ruleFiles = files(business, /\.md$/);
 const skillsIn = (folder) => (existsSync(join(root, folder)) ? files(join(root, folder), /[\\/]spark-[\w-]+[\\/]SKILL\.md$/) : []);
 const skills = [...skillsIn(".claude/skills"), ...skillsIn(".agents/skills")];
-const markdown = [dictionary, claude, join(root, "README.md"), join(root, "Spark_Core/README.md"), ...skills, ...files(join(root, "Documents"), /\.md$/)];
+
+// Imported pstack skills are allow-listed in .gitignore between marker lines so personal skills stay ignored.
+const IMPORT_START = "# pstack-import:start";
+const IMPORT_END = "# pstack-import:end";
+const pstackNotice = join(root, ".agents/PSTACK-NOTICE.md");
+const pstackLicense = join(root, ".agents/PSTACK-LICENSE");
+const gitignore = read(join(root, ".gitignore"));
+const importStartIndex = gitignore.indexOf(IMPORT_START);
+const importEndIndex = gitignore.indexOf(IMPORT_END);
+const importedAgentsSkills = new Set();
+const importedClaudeSkills = new Set();
+const importedDirs = [".agents/docs", ".agents/agents", ".agents/automations"];
+const importedFiles = [];
+
+if (!existsSync(pstackNotice)) report(pstackNotice, "is missing");
+if (!existsSync(pstackLicense)) report(pstackLicense, "is missing");
+if (importStartIndex === -1 || importEndIndex === -1 || importEndIndex < importStartIndex) {
+  report(join(root, ".gitignore"), `must list imported pstack folders between ${IMPORT_START} and ${IMPORT_END}`);
+} else {
+  const block = gitignore.slice(importStartIndex + IMPORT_START.length, importEndIndex);
+  for (const rawLine of block.split("\n")) {
+    const line = rawLine.trim();
+    const agentsSkill = line.match(/^!\.agents\/skills\/([^/]+)\/$/);
+    if (agentsSkill) importedAgentsSkills.add(agentsSkill[1]);
+    const claudeSkill = line.match(/^!\.claude\/skills\/([^/]+)\/$/);
+    if (claudeSkill) importedClaudeSkills.add(claudeSkill[1]);
+  }
+  if (importedAgentsSkills.size === 0 && importedClaudeSkills.size === 0) {
+    report(join(root, ".gitignore"), `has no imported skills between ${IMPORT_START} and ${IMPORT_END}`);
+  }
+}
+
+for (const name of importedAgentsSkills) importedDirs.push(`.agents/skills/${name}`);
+for (const name of importedClaudeSkills) importedDirs.push(`.claude/skills/${name}`);
+for (const relDir of importedDirs) {
+  const absDir = join(root, relDir);
+  if (existsSync(absDir)) importedFiles.push(...files(absDir, /./));
+}
+if (existsSync(pstackNotice)) importedFiles.push(pstackNotice);
+
+const importedMarkdown = importedFiles.filter((file) => /\.md$/i.test(file));
+const markdown = [dictionary, claude, join(root, "README.md"), join(root, "Spark_Core/README.md"), ...skills, ...importedMarkdown, ...files(join(root, "Documents"), /\.md$/)];
 
 // 1. The dictionary stays short enough to be read in full, and leads to every rule file.
 const lines = read(dictionary).trimEnd().split("\n").length;
@@ -50,6 +91,41 @@ for (const file of skills) {
   const twin = shared ? path.replace(".agents/", ".claude/") : path.replace(".claude/", ".agents/");
   if (!existsSync(join(root, twin)) || withoutClaudeSettings(read(join(root, twin))) !== withoutClaudeSettings(read(file))) report(file, `must say the same as ${twin}`);
   if (shared && withoutClaudeSettings(read(file)) !== read(file)) report(file, "must not hold argument-hint or disable-model-invocation, which only Claude Code knows");
+}
+
+// Imported pstack skills live once in .agents/skills/<name>; .claude/skills/<name>/SKILL.md points Claude to it.
+const frontmatter = (text) => text.match(/^---\n([\s\S]*?)\n---(?:\n|$)/)?.[1] ?? "";
+for (const name of importedAgentsSkills) {
+  if (!importedClaudeSkills.has(name)) report(join(root, ".gitignore"), `lists .agents/skills/${name}/ without matching .claude/skills/${name}/`);
+}
+for (const name of importedClaudeSkills) {
+  if (!importedAgentsSkills.has(name)) report(join(root, ".gitignore"), `lists .claude/skills/${name}/ without matching .agents/skills/${name}/`);
+}
+for (const name of new Set([...importedAgentsSkills, ...importedClaudeSkills])) {
+  const agentsSkill = join(root, `.agents/skills/${name}/SKILL.md`);
+  const claudeSkill = join(root, `.claude/skills/${name}/SKILL.md`);
+  if (!existsSync(agentsSkill)) report(agentsSkill, "is missing");
+  if (!existsSync(claudeSkill)) report(claudeSkill, "is missing");
+  else if (!read(claudeSkill).includes(`.agents/skills/${name}/SKILL.md`)) {
+    report(claudeSkill, `must point to .agents/skills/${name}/SKILL.md`);
+  }
+}
+for (const file of importedFiles) {
+  const rel = relative(root, file).replaceAll("\\", "/");
+  if (rel.startsWith(".agents/") && basename(file) === "SKILL.md") {
+    const fm = frontmatter(read(file));
+    if (/^(argument-hint|disable-model-invocation):/m.test(fm)) {
+      report(file, "must not hold argument-hint or disable-model-invocation in frontmatter, which hides a skill from Antigravity");
+    }
+  }
+  if (file === pstackNotice || file === pstackLicense) continue;
+  if (/poteto/i.test(rel)) report(file, "must not contain 'poteto' in its path");
+  const content = read(file);
+  if (/poteto/i.test(content)) report(file, "must not contain 'poteto' (allowed only in .agents/PSTACK-NOTICE.md and .agents/PSTACK-LICENSE)");
+}
+for (const file of skills) {
+  const rel = relative(root, file).replaceAll("\\", "/");
+  if (/poteto/i.test(rel) || /poteto/i.test(read(file))) report(file, "must not contain 'poteto'");
 }
 
 // 2. Relative links lead to a file and, when they name one, to a heading.
