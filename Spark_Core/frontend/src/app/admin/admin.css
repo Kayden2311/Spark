@@ -202,23 +202,10 @@
 .admCardHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; min-height: 48px; padding: 10px 16px; border-bottom: 1px solid var(--adm-line-soft); }
 .admCardHead h2 { margin: 0; color: var(--adm-ink); font-size: var(--adm-text-md); font-weight: 600; letter-spacing: -.005em; }
 .admCardHead p { margin: 1px 0 0; color: var(--adm-subtle); font-size: var(--adm-text-2xs); }
-.admCardNote { margin: 0; padding: 10px 16px 14px; color: var(--adm-subtle); font-size: var(--adm-text-2xs); }
 .admCardInset { padding: 16px; }
 .admCardEmpty { margin: 0; padding: 28px 16px; color: var(--adm-subtle); text-align: center; }
 .admCard + .admCard, .admCard + .vizCard, .vizCard + .admCard, .vizCard + .vizCard { margin-top: 16px; }
 .admGrid > .admCard, .admGrid + .admCard, .admGrid > .vizCard, .admGrid + .vizCard { margin-top: 0; }
-
-/* Overview work queues */
-.admQueueList { margin: 0; padding: 0; list-style: none; }
-.admQueueList li + li { border-top: 1px solid var(--adm-line-soft); }
-.admQueueRow { display: flex; align-items: center; gap: 14px; padding: 14px 20px; color: inherit; text-decoration: none; transition: background .15s ease; }
-.admQueueRow:hover { background: var(--adm-surface-alt); }
-.admQueueIcon { display: grid; width: 34px; height: 34px; flex: none; place-items: center; border-radius: var(--sp-r2); color: var(--tone-fg); background: var(--tone-bg); }
-.admQueueText { display: grid; flex: 1; min-width: 0; }
-.admQueueText strong { color: var(--adm-ink); font-size: var(--adm-text-sm); font-weight: 600; }
-.admQueueText span { color: var(--adm-subtle); font-size: var(--adm-text-xs); }
-.admQueueCount { color: var(--adm-faint); }
-.admQueueArrow { color: var(--adm-faint); }
 
 /* Activity feed */
 .admActivity { margin: 0; padding: 0; list-style: none; }
@@ -279,7 +266,6 @@
 .admCellMain { display: grid; justify-items: start; gap: 4px; min-width: 0; }
 .admCellTitle { display: inline-flex; align-items: center; gap: 8px; color: var(--adm-ink); font-weight: 600; }
 .admCellSub { color: var(--adm-subtle); font-size: var(--adm-text-xs); line-height: 1.45; }
-.admClamp { display: -webkit-box; max-width: 440px; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 1; }
 .admCellActions { width: 1%; text-align: right; white-space: nowrap; }
 .admNowrap { white-space: nowrap; }
 .admMutedCell { color: var(--adm-subtle); }
@@ -471,7 +457,6 @@
   .admTable td .admBadge { height: auto; min-height: 22px; padding-block: 3px; line-height: 1.3; white-space: normal; overflow-wrap: anywhere; }
   .admPerson { min-width: 0; }
   .admPerson .admCellSub { max-width: 100%; }
-  .admClamp { max-width: none; }
   .admActivity li { grid-template-columns: 24px minmax(0, 1fr); }
   .admActivity li > .admActivityKind { display: none; }
   .admActivity li > time { grid-column: 2; }
@@ -519,9 +504,7 @@
 /* Layout grids */
 .admGrid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
 .admGrid3 { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; margin-bottom: 16px; }
-.admGrid2 > .admCard, .admGrid3 > .admCard, .admGrid2 > .vizCard, .admGrid3 > .vizCard, .admGrid2 > .admStack, .admGrid3 > .admStack { margin-top: 0; }
-.admStack { display: grid; gap: 16px; align-content: start; }
-.admStack > .admCard, .admStack > .vizCard { margin-top: 0; }
+.admGrid2 > .admCard, .admGrid3 > .admCard, .admGrid2 > .vizCard, .admGrid3 > .vizCard { margin-top: 0; }
 .admCard + .admGrid2, .admCard + .admGrid3, .vizCard + .admGrid2, .vizCard + .admGrid3 { margin-top: 16px; }
 .admCardActions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
@@ -761,7 +744,6 @@
 .admRoute { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .admRoute code { overflow: hidden; color: var(--adm-ink); font: 500 var(--adm-text-2xs) var(--sp-mono); text-overflow: ellipsis; white-space: nowrap; }
 .admMethod { flex: none; padding: 1px 6px; border-radius: var(--sp-r1); color: var(--adm-muted); font-size: var(--adm-text-3xs); font-weight: 700; letter-spacing: .03em; background: var(--sp-sunken); }
-.admRouteTable td, .admRouteTable th { padding-top: 9px; padding-bottom: 9px; }
 @media (max-width: 1100px) { .admChecks { grid-template-columns: minmax(0, 1fr); } .admStatusMeta { justify-items: start; } }
 @media (prefers-reduced-motion: reduce) { .admStatusPulse::after { animation: none; } }
 
@@ -790,9 +772,7 @@
 .admChecks[data-stale="true"] .admCheck { opacity: .55; }
 .admStatusBanner > .admBtn { margin-left: auto; }
 
-/* ---------- System health: section kickers, check icons, metric tiles, gauges ---------- */
-.admEyebrow { margin: 20px 0 8px; color: var(--adm-muted); font-size: var(--adm-text-2xs); font-weight: 600; letter-spacing: 0; }
-.admEyebrow:first-child { margin-top: 0; }
+/* ---------- System health: check icons, metric tiles, gauges ---------- */
 .admCheck { position: relative; overflow: hidden; }
 .admCheck::before { content: ""; position: absolute; top: 0; right: 0; left: 0; height: 3px; background: var(--tone-dot); }
 .admCheckIcon { display: grid; width: 26px; height: 26px; flex: none; place-items: center; border-radius: var(--sp-r2); color: var(--tone-fg); background: var(--tone-bg); }
@@ -809,16 +789,6 @@
 .admMetricValue { overflow: hidden; color: var(--adm-ink); font-size: var(--adm-text-xl); font-weight: 600; letter-spacing: -.01em; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .admMetricHint { color: var(--adm-muted); font-size: var(--adm-text-2xs); }
 .admMetricFootnote { margin: 0; padding: 0 16px 14px; color: var(--adm-subtle); font-size: var(--adm-text-2xs); }
-/* Only the offset: the shared .vizInlineBarTrack sets the track's display and 64px width. */
-.admMetricBarTrack { margin-top: 3px; }
-
-/* Route rows: the endpoint with its traffic as a caption, one metric with a small bar beneath it. */
-.admRouteCell { display: grid; gap: 2px; }
-.admRouteSub { color: var(--adm-faint); font-size: var(--adm-text-2xs); font-variant-numeric: tabular-nums; }
-.admRouteMetric { display: grid; justify-items: end; gap: 4px; }
-.admRouteMetricTop { display: flex; align-items: baseline; gap: 7px; }
-.admRouteMetricTop strong { color: var(--adm-ink); font-variant-numeric: tabular-nums; }
-.admRouteMetricWarn { color: var(--adm-red-dark); }
 @media (max-width: 720px) {
   .admMetricTiles { grid-template-columns: minmax(0, 1fr); }
 }

@@ -196,16 +196,16 @@ For each:
 
 ### Task 7: Clean up, documents, review
 
-- [ ] Delete `adm*` rules that no TSX file uses any more.
-- [ ] Update `Documents/context.md` where it describes the admin look, if it does, and add a line at the top of the [restyle design](2026-11-05-member-app-restyle-design.md): "Since 2026-12-26 the admin console follows these rules too."
-- [ ] Run `pnpm check`. If suites exceed their time limit, follow the note in `Documents/automation/testing.md`.
-- [ ] Take pictures of every admin screen at 1440 and 390 px, outside the repository.
-- [ ] Ask one reviewer who did not write this (another tool is welcome) to look for behavior that changed: `git diff` of `*.tsx` should show markup and classes only, apart from `SidebarUser`.
-- [ ] Commit `chore(admin): remove unused console styles`. Do not push, open or merge a pull request unless the person asks for it.
+- [x] Delete `adm*` rules that no TSX file uses any more.
+- [x] Update `Documents/context.md` where it describes the admin look, if it does, and add a line at the top of the [restyle design](2026-11-05-member-app-restyle-design.md): "Since 2026-12-26 the admin console follows these rules too."
+- [x] Run `pnpm check`. If suites exceed their time limit, follow the note in `Documents/automation/testing.md`.
+- [x] Take pictures of every admin screen at 1440 and 390 px, outside the repository.
+- [x] Ask one reviewer who did not write this (another tool is welcome) to look for behavior that changed: `git diff` of `*.tsx` should show markup and classes only, apart from `SidebarUser`.
+- [x] Commit `chore(admin): remove unused console styles`. Do not push, open or merge a pull request unless the person asks for it.
 
 ## Done means
 
-- [ ] Someone who sees `/w/northstar-labs` and `/admin` next to each other takes them for one product.
-- [ ] `tests/admin-style.test.ts` passes; no other test was removed or loosened.
-- [ ] All eight sections checked at 1440 px, 390 px, with reduced motion and by keyboard.
-- [ ] The report lists commands with their results, what nobody tried, and what a person has to decide.
+- [x] Someone who sees `/w/northstar-labs` and `/admin` next to each other takes them for one product.
+- [x] `tests/admin-style.test.ts` passes; no other test was removed or loosened.
+- [x] All eight sections checked at 1440 px, 390 px, with reduced motion and by keyboard.
+- [x] The report lists commands with their results, what nobody tried, and what a person has to decide.
