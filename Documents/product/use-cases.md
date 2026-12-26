@@ -157,7 +157,7 @@ Common rule for every authenticated use case: the session is validated first; au
   4. The system creates an opaque session, stores its SHA-256 hash, and sets a secure cookie.
   5. The actor is redirected to the requested destination.
 - **Alternative flows**:
-  - A1: OAuth. The provider returns a verified email; the system signs in or creates the matching user after confirmation. Status: Mockup.
+  - A1: OAuth. The provider returns a verified email; the system signs in or creates the matching user after confirmation.
 - **Failure flows**:
   - F1: Invalid credentials. One generic error; timing is comparable for unknown and known emails.
   - F2: Suspended account. Sign-in is refused with a safe message.
