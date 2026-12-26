@@ -2,17 +2,19 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const nav = { pathname: "/w/northstar" };
 const router = { replace: vi.fn(), push: vi.fn() };
 
 vi.mock("next/navigation", () => ({
   useRouter: () => router,
-  usePathname: () => "/w/northstar",
+  usePathname: () => nav.pathname,
   useSearchParams: () => new URLSearchParams(),
   useParams: () => ({ slug: "northstar" }),
 }));
 
 import { useEffect } from "react";
 import { AuthProvider, useAuth } from "../src/app/auth-context";
+import { EMAIL_UNVERIFIED_EVENT, SESSION_EXPIRED_EVENT } from "../src/app/_lib/http";
 
 const ME_PAYLOAD = {
   user: { id: "u1", email: "casey@example.com", displayName: "Casey Member", avatarUrl: null, emailVerified: true },
@@ -53,6 +55,7 @@ function ProtectedProbe() {
 }
 
 beforeEach(() => {
+  nav.pathname = "/w/northstar";
   router.replace.mockClear();
   router.push.mockClear();
 });
@@ -177,5 +180,178 @@ describe("AuthProvider session error handling", () => {
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/login?redirect=%2Fw%2Fnorthstar"));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.queryByText("Protected workspace content")).not.toBeInTheDocument();
+  });
+
+  it("keeps public and auth-link routes mounted on initial /me failure so fragment tokens and sign-in are not lost", async () => {
+    nav.pathname = "/reset-password";
+    vi.stubGlobal("fetch", vi.fn(async () => statusResponse(500, "internal_error")));
+
+    render(
+      <AuthProvider>
+        <p>Reset form with in-memory token</p>
+      </AuthProvider>,
+    );
+
+    expect(await screen.findByText("Reset form with in-memory token")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it("blocks /communities/[slug]/manage on initial /me failure", async () => {
+    nav.pathname = "/communities/founders/manage";
+    vi.stubGlobal("fetch", vi.fn(async () => statusResponse(429, "rate_limited")));
+
+    render(
+      <AuthProvider>
+        <p>Manage secret content</p>
+      </AuthProvider>,
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/too many requests/i);
+    expect(screen.queryByText("Manage secret content")).not.toBeInTheDocument();
+  });
+
+  it("clears isLoading when oauthSignup succeeds before initial /me settles", async () => {
+    let finishMe: (res: Response) => void = () => {};
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/api/v1/me") {
+        return new Promise<Response>((resolve) => {
+          finishMe = resolve;
+        });
+      }
+      return new Response(JSON.stringify(ME_PAYLOAD), { status: 201, headers: { "content-type": "application/json" } });
+    }));
+
+    function OAuthProbe() {
+      const { isAuthenticated, isLoading, oauthSignup } = useAuth();
+      return (
+        <div>
+          <p data-testid="state">{isLoading ? "loading" : isAuthenticated ? "signed-in" : "signed-out"}</p>
+          <button onClick={() => void oauthSignup("Casey Member")} type="button">Finish OAuth</button>
+        </div>
+      );
+    }
+
+    render(
+      <AuthProvider>
+        <OAuthProbe />
+      </AuthProvider>,
+    );
+
+    expect(screen.getByTestId("state")).toHaveTextContent("loading");
+    await userEvent.click(screen.getByRole("button", { name: "Finish OAuth" }));
+    expect(await screen.findByTestId("state")).toHaveTextContent("signed-in");
+
+    finishMe(statusResponse(401, "unauthenticated"));
+    await waitFor(() => expect(screen.getByTestId("state")).toHaveTextContent("signed-in"));
+  });
+
+  it("ignores stale refreshSession responses that started before EMAIL_UNVERIFIED_EVENT", async () => {
+    let call = 0;
+    let finishRefresh: (res: Response) => void = () => {};
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      call += 1;
+      if (call === 1) return okMe();
+      return new Promise<Response>((resolve) => {
+        finishRefresh = resolve;
+      });
+    }));
+
+    function Probe() {
+      const { user, refreshSession } = useAuth();
+      return (
+        <div>
+          <p data-testid="verified">{String(user?.emailVerified)}</p>
+          <button onClick={() => void refreshSession()} type="button">Refresh</button>
+        </div>
+      );
+    }
+
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>,
+    );
+
+    expect(await screen.findByTestId("verified")).toHaveTextContent("true");
+    await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(call).toBe(2));
+
+    window.dispatchEvent(new Event(EMAIL_UNVERIFIED_EVENT));
+    await waitFor(() => expect(screen.getByTestId("verified")).toHaveTextContent("false"));
+
+    finishRefresh(okMe());
+    await waitFor(() => expect(screen.getByTestId("verified")).toHaveTextContent("false"));
+  });
+
+  it("does not resurrect the session when logout or SESSION_EXPIRED_EVENT beats an in-flight login", async () => {
+    let finishLogin: (res: Response) => void = () => {};
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/api/v1/me") return statusResponse(401, "unauthenticated");
+      return new Promise<Response>((resolve) => {
+        finishLogin = resolve;
+      });
+    }));
+
+    function Probe() {
+      const { isAuthenticated, login } = useAuth();
+      return (
+        <div>
+          <p data-testid="auth">{String(isAuthenticated)}</p>
+          <button onClick={() => void login("casey@example.com", "password1234")} type="button">Sign in</button>
+        </div>
+      );
+    }
+
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>,
+    );
+
+    expect(await screen.findByTestId("auth")).toHaveTextContent("false");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+    finishLogin(okMe());
+
+    await waitFor(() => expect(screen.getByTestId("auth")).toHaveTextContent("false"));
+  });
+
+  it("reports server error copy for non-JSON 200 and rejects malformed user payloads", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("<html>proxy error</html>", { status: 200, headers: { "content-type": "text/html" } })));
+
+    const first = render(
+      <AuthProvider>
+        <ProtectedProbe />
+      </AuthProvider>,
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/could not check your session/i);
+    first.unmount();
+
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ user: { id: "" }, platformRoles: "super_admin" }), { status: 200, headers: { "content-type": "application/json" } })));
+    render(
+      <AuthProvider>
+        <ProtectedProbe />
+      </AuthProvider>,
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/could not check your session/i);
+  });
+
+  it("normalizes non-array platformRoles to an empty array", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(
+      JSON.stringify({ user: ME_PAYLOAD.user, workspaces: [], platformRoles: "super_admin" }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    )));
+
+    render(
+      <AuthProvider>
+        <ProtectedProbe />
+      </AuthProvider>,
+    );
+
+    expect(await screen.findByText("Protected workspace content")).toBeInTheDocument();
+    expect(screen.getByTestId("role-count")).toHaveTextContent("0");
   });
 });

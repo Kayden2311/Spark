@@ -8,7 +8,7 @@ import { useEmailGate } from "../../_lib/email-gate";
 import { useAuth } from "../../auth-context";
 import { WorkspaceShell } from "../../components";
 import { WorkspaceSplash } from "../_components/splash";
-import { SESSION_EXPIRED_EVENT, type Workspace } from "../_lib/api";
+import type { Workspace } from "../_lib/api";
 import { forgetWorkspace, rememberWorkspace } from "../_lib/last-workspace";
 import type { Project } from "../_lib/projects";
 import { useWorkspaceData } from "../_lib/use-workspace-data";
@@ -49,12 +49,6 @@ export default function WorkspaceLayout({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!isLoading && !isAuthenticated) router.replace(`/login?redirect=${encodeURIComponent(pathname || `/w/${slug}`)}`);
   }, [isAuthenticated, isLoading, pathname, router, slug]);
-
-  useEffect(() => {
-    const onExpired = () => void refreshSession();
-    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
-    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
-  }, [refreshSession]);
 
   useEffect(() => {
     if (current) rememberWorkspace(current.slug);

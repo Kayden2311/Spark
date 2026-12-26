@@ -9,12 +9,38 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 
 import { EMAIL_UNVERIFIED_EVENT, SESSION_EXPIRED_EVENT } from "./_lib/http";
 import { SparkLogo as SparkMark } from "./brand/spark-logo";
 
 const API_BASE = "";
+
+const PROTECTED_PREFIXES = ["/workspace", "/w/", "/onboarding", "/admin", "/settings/", "/schedule", "/notifications"];
+
+function isProtectedPath(pathname: string | null): boolean {
+  if (!pathname) return false;
+  if (PROTECTED_PREFIXES.some((prefix) => (prefix.endsWith("/") ? pathname.startsWith(prefix) : pathname === prefix || pathname.startsWith(`${prefix}/`)))) {
+    return true;
+  }
+  return /^\/communities\/[^/]+\/(?:manage|request)(?:\/|$)/u.test(pathname);
+}
+
+function isValidAuthUser(value: unknown): value is AuthUser {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "id" in value &&
+    typeof value.id === "string" &&
+    value.id.length > 0
+  );
+}
+
+function readPlatformRoles(data: { platformRoles?: unknown }, user: AuthUser): string[] {
+  if (Array.isArray(data.platformRoles)) return data.platformRoles.filter((role): role is string => typeof role === "string");
+  if (Array.isArray(user.platformRoles)) return user.platformRoles.filter((role): role is string => typeof role === "string");
+  return [];
+}
 
 function sessionErrorMessage(status: number | null): string {
   if (status === 429) return "Too many requests right now. Wait a moment and try again.";
@@ -28,29 +54,38 @@ type MeResult =
   | { kind: "error"; message: string };
 
 async function fetchMe(): Promise<MeResult> {
+  let res: Response;
   try {
-    const res = await fetch(`${API_BASE}/api/v1/me`, {
+    res = await fetch(`${API_BASE}/api/v1/me`, {
       method: "GET",
       credentials: "include",
       headers: { Accept: "application/json" },
     });
-    if (res.ok) {
-      const data = await res.json();
-      if (!data || typeof data !== "object" || !data.user || typeof data.user !== "object" || typeof data.user.id !== "string") {
-        return { kind: "error", message: sessionErrorMessage(res.status) };
-      }
-      return {
-        kind: "ok",
-        user: data.user as AuthUser,
-        workspaces: readWorkspaces(data),
-        platformRoles: data.platformRoles || data.user.platformRoles || [],
-      };
-    }
-    if (res.status === 401) return { kind: "unauthorized" };
-    return { kind: "error", message: sessionErrorMessage(res.status) };
   } catch {
     return { kind: "error", message: sessionErrorMessage(null) };
   }
+  if (res.status === 401) return { kind: "unauthorized" };
+  if (!res.ok) return { kind: "error", message: sessionErrorMessage(res.status) };
+
+  let data: unknown;
+  try {
+    data = await res.json();
+  } catch {
+    return { kind: "error", message: sessionErrorMessage(res.status) };
+  }
+  if (typeof data !== "object" || data === null) {
+    return { kind: "error", message: sessionErrorMessage(res.status) };
+  }
+  const payload = data as { user?: unknown; workspaces?: unknown; workspace?: unknown; platformRoles?: unknown };
+  if (!isValidAuthUser(payload.user)) {
+    return { kind: "error", message: sessionErrorMessage(res.status) };
+  }
+  return {
+    kind: "ok",
+    user: payload.user,
+    workspaces: readWorkspaces(payload),
+    platformRoles: readPlatformRoles(payload, payload.user),
+  };
 }
 
 export interface AuthUser {
@@ -112,6 +147,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const requestSeq = useRef(0);
   const mountedRef = useRef(true);
   const router = useRouter();
+  const pathname = usePathname();
 
   useEffect(() => {
     mountedRef.current = true;
@@ -123,6 +159,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Fallback for the /me flag: any API answering 403 `email_unverified` means the person must verify first.
   useEffect(() => {
     const onUnverified = () => {
+      requestSeq.current += 1;
       setUser((current) => (current ? { ...current, emailVerified: false } : current));
       if (window.location.pathname !== "/verify-email") router.push("/verify-email");
     };
@@ -186,7 +223,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     email: string,
     password: string,
   ): Promise<{ success: boolean; error?: string; user?: AuthUser; platformRoles?: string[] }> => {
-    requestSeq.current += 1;
+    const seq = ++requestSeq.current;
     setIsLoading(true);
     try {
       const res = await fetch(`${API_BASE}/api/v1/auth/password/sign-in`, {
@@ -200,27 +237,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
 
       if (res.ok) {
-        const data = await res.json();
-        const roles = data.platformRoles || data.user?.platformRoles || [];
-        const spaces = readWorkspaces(data);
-        requestSeq.current += 1;
-        hasUserRef.current = true;
-        setUser(data.user);
-        setWorkspaces(spaces);
-        setPlatformRoles(roles);
-        setSessionError(null);
-        setIsLoading(false);
-        return { success: true, user: data.user, platformRoles: roles };
+        const data = await res.json().catch(() => null);
+        if (typeof data !== "object" || data === null || !isValidAuthUser((data as { user?: unknown }).user)) {
+          if (mountedRef.current && seq === requestSeq.current) setIsLoading(false);
+          return { success: false, error: "Authentication failed. Please try again." };
+        }
+        const payload = data as { user: AuthUser; workspaces?: unknown; workspace?: unknown; platformRoles?: unknown };
+        const roles = readPlatformRoles(payload, payload.user);
+        const spaces = readWorkspaces(payload);
+        if (mountedRef.current && seq === requestSeq.current) {
+          hasUserRef.current = true;
+          setUser(payload.user);
+          setWorkspaces(spaces);
+          setPlatformRoles(roles);
+          setSessionError(null);
+          setIsRetrying(false);
+          setIsLoading(false);
+        }
+        return { success: true, user: payload.user, platformRoles: roles };
       }
 
       const errData = await res.json().catch(() => ({}));
-      setIsLoading(false);
+      if (mountedRef.current && seq === requestSeq.current) setIsLoading(false);
       return {
         success: false,
         error: errData.detail || errData.title || "Authentication failed. Please check your credentials.",
       };
     } catch {
-      setIsLoading(false);
+      if (mountedRef.current && seq === requestSeq.current) setIsLoading(false);
       return {
         success: false,
         error: "Unable to connect to authentication server. Please ensure backend is running.",
@@ -234,7 +278,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     password: string,
     invitationToken?: string,
   ): Promise<{ success: boolean; error?: string; user?: AuthUser }> => {
-    requestSeq.current += 1;
+    const seq = ++requestSeq.current;
     setIsLoading(true);
     try {
       const res = await fetch(`${API_BASE}/api/v1/auth/password/sign-up`, {
@@ -248,26 +292,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
 
       if (res.ok) {
-        const data = await res.json();
-        const spaces = readWorkspaces(data);
-        requestSeq.current += 1;
-        hasUserRef.current = true;
-        setUser(data.user);
-        setWorkspaces(spaces);
-        setPlatformRoles([]);
-        setSessionError(null);
-        setIsLoading(false);
-        return { success: true, user: data.user };
+        const data = await res.json().catch(() => null);
+        if (typeof data !== "object" || data === null || !isValidAuthUser((data as { user?: unknown }).user)) {
+          if (mountedRef.current && seq === requestSeq.current) setIsLoading(false);
+          return { success: false, error: "Sign up failed. Please try again." };
+        }
+        const payload = data as { user: AuthUser; workspaces?: unknown; workspace?: unknown };
+        const spaces = readWorkspaces(payload);
+        if (mountedRef.current && seq === requestSeq.current) {
+          hasUserRef.current = true;
+          setUser(payload.user);
+          setWorkspaces(spaces);
+          setPlatformRoles([]);
+          setSessionError(null);
+          setIsRetrying(false);
+          setIsLoading(false);
+        }
+        return { success: true, user: payload.user };
       }
 
       const errData = await res.json().catch(() => ({}));
-      setIsLoading(false);
+      if (mountedRef.current && seq === requestSeq.current) setIsLoading(false);
       return {
         success: false,
         error: errData.detail || errData.title || "Sign up failed. Please check your details.",
       };
     } catch {
-      setIsLoading(false);
+      if (mountedRef.current && seq === requestSeq.current) setIsLoading(false);
       return {
         success: false,
         error: "Unable to connect to authentication server. Please ensure backend is running.",
@@ -276,6 +327,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const oauthSignup = async (displayName: string): Promise<OAuthSignupResult> => {
+    const seq = ++requestSeq.current;
     try {
       const res = await fetch(`${API_BASE}/api/v1/auth/oauth/signup`, {
         method: "POST",
@@ -284,17 +336,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         body: JSON.stringify({ displayName }),
       });
       if (res.ok) {
-        const data = await res.json();
+        const data = await res.json().catch(() => null);
+        if (typeof data !== "object" || data === null || !isValidAuthUser((data as { user?: unknown }).user)) {
+          if (mountedRef.current && seq === requestSeq.current) setIsLoading(false);
+          return { success: false, status: res.status, code: "invalid_response", error: "Sign up failed. Please try again." };
+        }
+        const payload = data as { user: AuthUser; workspaces?: unknown; workspace?: unknown };
         // Same state as a password sign-up: a new account has no workspace and no platform roles yet.
-        requestSeq.current += 1;
-        hasUserRef.current = true;
-        setUser(data.user);
-        setWorkspaces(readWorkspaces(data));
-        setPlatformRoles([]);
-        setSessionError(null);
-        return { success: true, user: data.user };
+        if (mountedRef.current && seq === requestSeq.current) {
+          hasUserRef.current = true;
+          setUser(payload.user);
+          setWorkspaces(readWorkspaces(payload));
+          setPlatformRoles([]);
+          setSessionError(null);
+          setIsRetrying(false);
+          setIsLoading(false);
+        }
+        return { success: true, user: payload.user };
       }
       const errData = await res.json().catch(() => ({}));
+      if (mountedRef.current && seq === requestSeq.current) setIsLoading(false);
       return {
         success: false,
         status: res.status,
@@ -302,6 +363,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         error: errData.detail || errData.title || "Sign up failed. Please check your details.",
       };
     } catch {
+      if (mountedRef.current && seq === requestSeq.current) setIsLoading(false);
       return { success: false, status: 0, code: "network_error", error: "Unable to connect to authentication server. Please try again." };
     }
   };
@@ -348,7 +410,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         refreshSession,
       }}
     >
-      {sessionError && !user ? (
+      {sessionError && !user && isProtectedPath(pathname) ? (
         <div className="wsSplash">
           <div className="wsSplashInner" role="alert">
             <span className="wsSplashMark"><SparkMark /></span>

@@ -9,7 +9,7 @@ import { useAuth } from "../auth-context";
 import { SparkLogo as SparkMark } from "../brand/spark-logo";
 import { initials } from "../components";
 import { WorkspaceSplash } from "../w/_components/splash";
-import { ApiError, SESSION_EXPIRED_EVENT, messageOf, workspaceApi, type Workspace } from "../w/_lib/api";
+import { ApiError, messageOf, workspaceApi, type Workspace } from "../w/_lib/api";
 import { cleanSlugInput, deriveSlug, isValidSlug } from "./slug";
 
 const NAME_MAX = 80;
@@ -36,12 +36,6 @@ export default function OnboardingPage() {
   useEffect(() => {
     if (!isLoading && !isAuthenticated) router.replace(`/login?redirect=${encodeURIComponent("/onboarding")}`);
   }, [isAuthenticated, isLoading, router]);
-
-  useEffect(() => {
-    const onExpired = () => void refreshSession();
-    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
-    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
-  }, [refreshSession]);
 
   if (isLoading || !isAuthenticated || unverified) return <WorkspaceSplash label="Checking your session…" />;
 
