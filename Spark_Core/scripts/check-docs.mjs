@@ -124,6 +124,14 @@ for (const [, area, from, last] of `${allRules}\n${read(dictionary)}`.matchAll(/
 }
 const stories = join(root, "Documents/product/user-stories.md");
 for (const [, id] of read(stories).matchAll(/^### (US-[A-Z]\d+):/gm)) if (!covered.has(id)) report(stories, `${id} is not named in Documents/business or AGENTS.md`);
+const checklist = join(root, "Documents/product/business-coverage.md");
+const storyIds = [...read(stories).matchAll(/^### (US-[A-Z]\d+):/gm)].map(([, id]) => id);
+const listed = [...read(checklist).matchAll(/^- \[[ x]\] \*\*(US-[A-Z]\d+)\*\*/gm)].map(([, id]) => id);
+for (const id of new Set([...storyIds, ...listed])) {
+  const times = listed.filter((other) => other === id).length;
+  if (!storyIds.includes(id)) report(checklist, `lists ${id}, which is not a story`);
+  else if (times !== 1) report(checklist, `must list ${id} once, not ${times} times`);
+}
 
 if (problems.length > 0) {
   console.error(`Documentation check failed (${problems.length}):\n${problems.map((problem) => `  - ${problem}`).join("\n")}`);

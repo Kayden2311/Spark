@@ -31,8 +31,9 @@ Spark helps startup communities find each other, manage members, talk, and run p
 | Tables, database functions, row-level security | `Documents/architecture/database-schema.md` (long: search it by function or migration) | |
 | What a user wants, acceptance criteria | `Documents/product/user-stories.md` (search by `US-…`) | `Documents/product/use-cases.md` |
 | Screens and navigation | `Documents/product/screen-flow.md` | |
+| The whole product by module, what is missing, what to plan next | `Documents/product/module-map.md` | `Documents/product/business-coverage.md` (what a person has tried) |
 | Technology choices and architecture rules | `Documents/context.md` | |
-| What to build next | `Documents/architecture/backend-delivery-backlog.md` | `Documents/plans/` |
+| Backend work that is still missing | `Documents/architecture/backend-delivery-backlog.md` | `Documents/plans/` |
 | Running Spark on a computer | `Spark_Core/README.md` | |
 | Putting Spark on a server | `Documents/deployment/hosting-checklist.md` | |
 | Designing a change, or a mistake that came back | `Documents/automation/design.md` | |
