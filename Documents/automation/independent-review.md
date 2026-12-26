@@ -4,7 +4,7 @@ Use independent review for authentication, authorization, RLS, migrations, CI po
 
 ## Independence
 
-- A reviewer must not have authored the implementation.
+- A reviewer must not have authored the implementation. A tool that cannot start other agents uses a new conversation for each reviewer; a reviewer from another AI tool is welcome.
 - First-pass reviewers receive the same immutable snapshot, a neutral brief, and fresh context.
 - Do not share author conclusions or another reviewer's findings before both first passes finish.
 - Reviewers do not change the code under review; they reproduce problems in a worktree of their own. They disclose prior involvement.

@@ -18,6 +18,8 @@ Run tests that protect real behavior. Do not add tests that merely mirror an imp
 
 Use unit tests for business invariants and pure policies. Use integration tests when behavior depends on PostgreSQL, Redis, Fastify wiring, transactions, permissions, or serialization. Use end-to-end tests only for implemented critical user journeys.
 
+`pnpm check` runs the backend and frontend suites at once. When tests exceed their time limit on a slow computer, run one suite after the other, or fewer files at a time (`vitest run --maxWorkers=6`), and report both results. Do not raise the limit.
+
 Tests must be deterministic, bounded by timeouts, and isolated by database/schema or cache namespace. Fixtures contain no real user data. Do not hide infrastructure failures as skipped tests. A retry may diagnose flakiness but does not erase the original failure.
 
 For REST endpoints, cover meaningful success, validation, documented errors, authorization, response schema, and relevant idempotency or concurrency. Database tests use the runtime role and at least two tenants once tenancy exists.

@@ -26,9 +26,9 @@ A mistake that was fixed twice is a fault in the design, not in the last person 
 | 2. It does not compile | A type without room for the mistake | `answers()` lists every word a database function can give; a chart accepts only field names of its rows |
 | 3. Lint fails | The message names what to use instead | `no-restricted-syntax` in both `eslint.config.mjs` files |
 | 4. A test fails | Check the behavior, not how it is built | `database-contract.test.ts` compares the code with the migrations; `dialog-focus.test.tsx` runs one contract over every modal |
-| 5. A sentence | Only where judgment is needed | The "Review" entries in `CLAUDE.md` |
+| 5. A sentence | Only where judgment is needed | The "Review" entries in `AGENTS.md` |
 
-Show that the new check fails on the old mistake before relying on it. Then update the "Stopped by" column in `CLAUDE.md`, and remove the sentence that the check replaced.
+Show that the new check fails on the old mistake before relying on it. Then update the "Stopped by" column in `AGENTS.md`, and remove the sentence that the check replaced.
 
 ## Source
 

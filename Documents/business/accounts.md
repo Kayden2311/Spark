@@ -1,6 +1,6 @@
 # Accounts and sessions
 
-Who can sign in, and what a session proves. Stories: US-A1 to US-A9. How to read the tables: [CLAUDE.md](../../CLAUDE.md#evidence-words).
+Who can sign in, and what a session proves. Stories: US-A1 to US-A9. How to read the tables: [AGENTS.md](../../AGENTS.md#evidence-words).
 
 **Code:** `src/routes/auth-credentials.ts`, `src/routes/account-credentials.ts`, `src/routes/oauth.ts`, `src/routes/oauth-identities.ts` and, in development only, `src/routes/oauth-mock.ts` (auth process); `src/routes/auth-proxy.ts` and `src/routes/auth.ts` (API). **Screens:** `/signup`, `/signup/oauth`, `/login`, `/verify-email`, `/forgot-password`, `/reset-password`, `/settings/account`.
 
