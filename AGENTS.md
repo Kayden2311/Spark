@@ -151,7 +151,7 @@ The same for every person and every AI tool. A step that was not run is reported
 3. **The checks pass:** `pnpm check`; also `test:database` when SQL, a migration or a policy changed; also a look in the browser when a screen changed.
 4. **No check was weakened to pass:** no test, type, lint rule or time limit is skipped, loosened or deleted.
 5. **A high-risk change was reviewed** by reviewers who did not write it: accounts, permissions, row-level security, migrations, money, CI. See `Documents/automation/independent-review.md`.
-6. **Nothing was done that nobody asked for.** Commit, push, open or merge a pull request, delete data and reset a database only when a person asked for that step.
+6. **Nothing was done that nobody asked for.** Commit, push, open or merge a pull request, delete data and reset a database only when a person asked for that step. One exception: a low-risk change that a person asked for may go all the way to `main` ([what counts](Documents/automation/pull-requests.md#low-risk-changes-merge-by-themselves)).
 7. **The report says** which commands ran and what they printed, what nobody tried, and what a person has to decide.
 
 ## Adding a rule or a domain
