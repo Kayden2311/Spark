@@ -4,9 +4,9 @@ One agent is the default. Each extra one starts without the conversation and cos
 
 | Shape | Use it when | It ends when |
 | --- | --- | --- |
-| **Split** | The parts touch different files, or answer different questions | Every part has a result. A missing result is a gap, never a pass |
-| **Race** | One thing could be built in several shapes and the choice is expensive to undo | One result is the base, chosen by criteria written down before the start. One or two ideas from the others are added by hand |
-| **Review** | A change is risky | The findings that a run proved are fixed; see [independent review](independent-review.md) |
+| **Split** | The parts touch different files, or answer different questions (matches the `swarm` skill) | Every part has a result. A missing result is a gap, never a pass |
+| **Race** | One thing could be built in several shapes and the choice is expensive to undo (matches the `arena` skill) | One result is the base, chosen by criteria written down before the start. One or two ideas from the others are added by hand |
+| **Review** | A change is risky (matches `spark-review` and the `interrogate` skill) | The findings that a run proved are fixed; see [independent review](independent-review.md) |
 
 One feature with one migration is one agent's work. Splitting it costs more than it saves.
 

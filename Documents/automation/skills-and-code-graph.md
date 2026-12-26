@@ -11,15 +11,19 @@ Every AI tool works from the same instructions and passes the same checks. What 
 
 So open the root of the repository, not `Spark_Core`. Write a rule for everyone in [AGENTS.md](../../AGENTS.md); a file for one tool holds only what concerns that tool.
 
-Three skills are part of the repository. Each follows one document, which works without the skill too:
+Three Spark-specific skills stay alongside the imported pstack skills (60 skills from pstack renamed with `kayden-` where upstream used `poteto-`; see [`.agents/PSTACK-NOTICE.md`](../../.agents/PSTACK-NOTICE.md)). Each Spark skill follows one document, which works without the skill too:
 
-| Skill | Does | Document |
+| Skill | Does | Document / playbook |
 | --- | --- | --- |
-| `spark-parallel` | Splits work over several agents, or lets them race | [Several agents at once](parallel-agents.md) |
-| `spark-review` | Lets independent reviewers try to break a change | [Independent review](independent-review.md) |
-| `spark-pr` | Opens, watches or merges a pull request, whichever was asked | [Pull requests](pull-requests.md) |
+| `spark-parallel` | Splits work over several agents, or lets them race | [Several agents at once](parallel-agents.md); matches `.agents/skills/swarm/SKILL.md` and `.agents/skills/arena/SKILL.md` |
+| `spark-review` | Lets independent reviewers try to break a change | [Independent review](independent-review.md); matches `.agents/skills/interrogate/SKILL.md` |
+| `spark-pr` | Opens, watches or merges a pull request, whichever was asked | [Pull requests](pull-requests.md); matches `.agents/skills/kayden-mode/playbooks/opening-a-pr.md`, `babysit.md`, and `shipping.md` |
 
-They exist twice, because the tools look in different folders. Only the copy in `.claude` holds the settings `argument-hint` and `disable-model-invocation`: the second one hides a skill from Antigravity altogether. `pnpm check:docs` fails when the copies say something different, when `CLAUDE.md` stops loading `AGENTS.md`, or when `AGENTS.md` grows past what every tool reads.
+For work of more than one step, use `kayden-mode` (`.agents/skills/kayden-mode/SKILL.md`), which reads [`.agents/docs/harness/spark.md`](../../.agents/docs/harness/spark.md) first so Spark's rules win. `make-bot-ui` needs Cursor and `.agents/automations/benny/` needs Cursor and Slack, so neither runs in Spark.
+
+**One source in `.agents`.** All 60 imported pstack skills live once in `.agents/skills/<name>/` (with no `disable-model-invocation` in frontmatter, because that hides a skill from Antigravity). Each gets a short wrapper in `.claude/skills/<name>/SKILL.md` pointing Claude Code to `.agents/skills/<name>/SKILL.md`. `kayden-mode` may load implicitly across all three tools for multi-step work; `setup-pstack` and the other 58 imported skills are explicit-only (`Use only when a person or another skill asks for it.`, `disable-model-invocation: true` in Claude wrappers, and `allow_implicit_invocation: false` in `agents/openai.yaml` for Codex). The three `spark-*` skills keep matching copies in `.agents/skills/` and `.claude/skills/`, with Claude-only settings (`argument-hint`, `disable-model-invocation`) only in `.claude/`. `pnpm check:docs` checks every pair, link, frontmatter setting, executable bit, and `poteto` reference, plus that `CLAUDE.md` loads `AGENTS.md` and `AGENTS.md` stays within what every tool reads.
+
+Harness adapters live in `.agents/docs/harness/`: `antigravity.md`, `claude-code.md`, `codex.md`, `hermes.md`, and `spark.md`.
 
 **What this does and does not give.** Every tool gets the same rules, and nothing reaches `main` with a red check. Models still differ in judgment: one may need more attempts, or miss what no check covers. The entries marked "Review" in `AGENTS.md` are where that matters, so look there first, and let a second tool review a high-risk change.
 

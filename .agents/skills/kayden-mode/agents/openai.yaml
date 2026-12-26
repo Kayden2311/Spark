@@ -1,0 +1,3 @@
+# Written by Spark_Core/scripts/import-pstack.mjs. Do not edit.
+policy:
+  allow_implicit_invocation: true

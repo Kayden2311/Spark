@@ -1,4 +1,5 @@
 // Checks that the business documentation still matches the repository. Run from Spark_Core: pnpm check:docs
+import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,7 +30,60 @@ for (const file of [dictionary, claude]) {
 const ruleFiles = files(business, /\.md$/);
 const skillsIn = (folder) => (existsSync(join(root, folder)) ? files(join(root, folder), /[\\/]spark-[\w-]+[\\/]SKILL\.md$/) : []);
 const skills = [...skillsIn(".claude/skills"), ...skillsIn(".agents/skills")];
-const markdown = [dictionary, claude, join(root, "README.md"), join(root, "Spark_Core/README.md"), ...skills, ...files(join(root, "Documents"), /\.md$/)];
+
+// Imported pstack skills are allow-listed in .gitignore between marker lines so personal skills stay ignored.
+const IMPORT_START = "# pstack-import:start";
+const IMPORT_END = "# pstack-import:end";
+const pstackNotice = join(root, ".agents/PSTACK-NOTICE.md");
+const pstackLicense = join(root, ".agents/PSTACK-LICENSE");
+const EXPLICIT_ONLY_SENTENCE = "Use only when a person or another skill asks for it.";
+const PSTACK_EXECUTABLES = [
+  ".agents/skills/kayden-mode/scripts/watch-pr/watch-pr",
+  ".agents/skills/kayden-mode/scripts/worktree-audit.sh",
+  ".agents/skills/show-me-your-work/scripts/log.sh",
+  ".agents/skills/statechart/scripts/statechart",
+  ".agents/skills/statechart/scripts/test/java.ts",
+];
+const SPARK_HARNESS_DOCS = [
+  ".agents/docs/harness/codex.md",
+  ".agents/docs/harness/spark.md",
+];
+const gitignore = read(join(root, ".gitignore"));
+const importStartIndex = gitignore.indexOf(IMPORT_START);
+const importEndIndex = gitignore.indexOf(IMPORT_END);
+const importedAgentsSkills = new Set();
+const importedClaudeSkills = new Set();
+const importedDirs = [".agents/docs", ".agents/agents", ".agents/automations"];
+const importedFiles = [];
+
+if (!existsSync(pstackNotice)) report(pstackNotice, "is missing");
+if (!existsSync(pstackLicense)) report(pstackLicense, "is missing");
+if (importStartIndex === -1 || importEndIndex === -1 || importEndIndex < importStartIndex) {
+  report(join(root, ".gitignore"), `must list imported pstack folders between ${IMPORT_START} and ${IMPORT_END}`);
+} else {
+  const block = gitignore.slice(importStartIndex + IMPORT_START.length, importEndIndex);
+  for (const rawLine of block.split("\n")) {
+    const line = rawLine.trim();
+    const agentsSkill = line.match(/^!\.agents\/skills\/([^/]+)\/$/);
+    if (agentsSkill) importedAgentsSkills.add(agentsSkill[1]);
+    const claudeSkill = line.match(/^!\.claude\/skills\/([^/]+)\/$/);
+    if (claudeSkill) importedClaudeSkills.add(claudeSkill[1]);
+  }
+  if (importedAgentsSkills.size === 0 && importedClaudeSkills.size === 0) {
+    report(join(root, ".gitignore"), `has no imported skills between ${IMPORT_START} and ${IMPORT_END}`);
+  }
+}
+
+for (const name of importedAgentsSkills) importedDirs.push(`.agents/skills/${name}`);
+for (const name of importedClaudeSkills) importedDirs.push(`.claude/skills/${name}`);
+for (const relDir of importedDirs) {
+  const absDir = join(root, relDir);
+  if (existsSync(absDir)) importedFiles.push(...files(absDir, /./));
+}
+if (existsSync(pstackNotice)) importedFiles.push(pstackNotice);
+
+const importedMarkdown = importedFiles.filter((file) => /\.md$/i.test(file));
+const markdown = [dictionary, claude, join(root, "README.md"), join(root, "Spark_Core/README.md"), ...skills, ...importedMarkdown, ...files(join(root, "Documents"), /\.md$/)];
 
 // 1. The dictionary stays short enough to be read in full, and leads to every rule file.
 const lines = read(dictionary).trimEnd().split("\n").length;
@@ -50,6 +104,106 @@ for (const file of skills) {
   const twin = shared ? path.replace(".agents/", ".claude/") : path.replace(".claude/", ".agents/");
   if (!existsSync(join(root, twin)) || withoutClaudeSettings(read(join(root, twin))) !== withoutClaudeSettings(read(file))) report(file, `must say the same as ${twin}`);
   if (shared && withoutClaudeSettings(read(file)) !== read(file)) report(file, "must not hold argument-hint or disable-model-invocation, which only Claude Code knows");
+}
+
+// Imported pstack skills live once in .agents/skills/<name>; .claude/skills/<name>/SKILL.md points Claude to it.
+const frontmatter = (text) => text.match(/^---\n([\s\S]*?)\n---(?:\n|$)/)?.[1] ?? "";
+for (const name of importedAgentsSkills) {
+  if (!importedClaudeSkills.has(name)) report(join(root, ".gitignore"), `lists .agents/skills/${name}/ without matching .claude/skills/${name}/`);
+}
+for (const name of importedClaudeSkills) {
+  if (!importedAgentsSkills.has(name)) report(join(root, ".gitignore"), `lists .claude/skills/${name}/ without matching .agents/skills/${name}/`);
+}
+for (const name of new Set([...importedAgentsSkills, ...importedClaudeSkills])) {
+  const agentsSkill = join(root, `.agents/skills/${name}/SKILL.md`);
+  const claudeSkill = join(root, `.claude/skills/${name}/SKILL.md`);
+  if (!existsSync(agentsSkill)) report(agentsSkill, "is missing");
+  if (!existsSync(claudeSkill)) report(claudeSkill, "is missing");
+  else if (!read(claudeSkill).includes(`.agents/skills/${name}/SKILL.md`)) {
+    report(claudeSkill, `must point to .agents/skills/${name}/SKILL.md`);
+  }
+}
+for (const file of importedFiles) {
+  const rel = relative(root, file).replaceAll("\\", "/");
+  if (rel.startsWith(".agents/") && basename(file) === "SKILL.md") {
+    const fm = frontmatter(read(file));
+    if (/^(argument-hint|disable-model-invocation):/m.test(fm)) {
+      report(file, "must not hold argument-hint or disable-model-invocation in frontmatter, which hides a skill from Antigravity");
+    }
+  }
+  if (file === pstackNotice || file === pstackLicense) continue;
+  if (/poteto/i.test(rel)) report(file, "must not contain 'poteto' in its path");
+  const content = read(file);
+  if (/poteto/i.test(content)) report(file, "must not contain 'poteto' (allowed only in .agents/PSTACK-NOTICE.md and .agents/PSTACK-LICENSE)");
+}
+for (const file of skills) {
+  const rel = relative(root, file).replaceAll("\\", "/");
+  if (/poteto/i.test(rel) || /poteto/i.test(read(file))) report(file, "must not contain 'poteto'");
+}
+
+// Spark harness guides must exist alongside the imported harness docs.
+for (const relPath of SPARK_HARNESS_DOCS) {
+  const absPath = join(root, relPath);
+  if (!existsSync(absPath)) report(absPath, "is missing");
+}
+
+// Validate all imported skill policies: kayden-mode is implicit; all other imported skills are explicit-only.
+const IMPLICIT_IMPORTED_SKILLS = new Set(["kayden-mode"]);
+const checkSkillYamlDesc = (file, fm) => {
+  const descLine = fm.match(/^description:.*$/m)?.[0] ?? "";
+  if (/^description:\s*[>|]-?\s+\S/.test(descLine)) {
+    report(file, `has invalid YAML block scalar header: ${descLine}`);
+  }
+  return descLine;
+};
+
+for (const name of importedAgentsSkills) {
+  const agentsPath = join(root, `.agents/skills/${name}/SKILL.md`);
+  const claudePath = join(root, `.claude/skills/${name}/SKILL.md`);
+  const openaiPath = join(root, `.agents/skills/${name}/agents/openai.yaml`);
+  if (!existsSync(agentsPath)) continue;
+
+  const agentsText = read(agentsPath);
+  const agentsDesc = checkSkillYamlDesc(agentsPath, frontmatter(agentsText));
+  const claudeFm = existsSync(claudePath) ? frontmatter(read(claudePath)) : "";
+  if (existsSync(claudePath)) checkSkillYamlDesc(claudePath, claudeFm);
+
+  if (IMPLICIT_IMPORTED_SKILLS.has(name)) {
+    if (agentsDesc.includes(EXPLICIT_ONLY_SENTENCE)) report(agentsPath, `must not restrict ${name} to explicit-only invocation`);
+    if (name === "kayden-mode") {
+      if (!agentsDesc.includes("multi-step work in Spark")) report(agentsPath, "description must say it is for multi-step work in Spark");
+      if (!agentsText.includes("../../docs/harness/spark.md")) report(agentsPath, "must instruct reading ../../docs/harness/spark.md before anything else");
+    }
+    if (existsSync(claudePath) && /^disable-model-invocation:/m.test(claudeFm)) {
+      report(claudePath, `must not set disable-model-invocation so Claude Code can use ${name} implicitly`);
+    }
+    if (!existsSync(openaiPath) || !/allow_implicit_invocation:\s*true\b/.test(read(openaiPath))) {
+      report(openaiPath, "must exist and set allow_implicit_invocation: true for Codex");
+    }
+  } else {
+    if (!agentsDesc.includes(EXPLICIT_ONLY_SENTENCE)) {
+      report(agentsPath, `description must include "${EXPLICIT_ONLY_SENTENCE}"`);
+    }
+    if (existsSync(claudePath) && !/^disable-model-invocation:\s*true\s*$/m.test(claudeFm)) {
+      report(claudePath, "must set disable-model-invocation: true");
+    }
+    if (!existsSync(openaiPath) || !/allow_implicit_invocation:\s*false\b/.test(read(openaiPath))) {
+      report(openaiPath, "must exist and set allow_implicit_invocation: false for Codex");
+    }
+  }
+}
+
+// Preserve executable mode (git 100755) for scripts that are executable in upstream pstack.
+for (const relPath of PSTACK_EXECUTABLES) {
+  const absPath = join(root, relPath);
+  if (!existsSync(absPath)) {
+    report(absPath, "is missing");
+    continue;
+  }
+  const staged = execFileSync("git", ["-C", root, "ls-files", "-s", "--", relPath], { encoding: "utf8" }).trim();
+  if (!staged.startsWith("100755 ")) {
+    report(absPath, `must have git mode 100755 (got ${staged || "untracked"})`);
+  }
 }
 
 // 2. Relative links lead to a file and, when they name one, to a heading.
