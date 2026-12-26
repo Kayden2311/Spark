@@ -184,7 +184,7 @@ it("has no decorative gradient or glow", () => {
 
 The same steps for each task. Change CSS first, markup only when CSS cannot do it.
 
-- [ ] **Task 4: Insights.** `/admin`, `/admin/analytics` with System health. Tiles line up in height; the status banner, checks and gauges use the tones; `.admEyebrow` in normal case.
+- [x] **Task 4: Insights.** `/admin`, `/admin/analytics` with System health. Tiles line up in height; the status banner, checks and gauges use the tones; `.admEyebrow` in normal case.
 - [ ] **Task 5: Moderation.** `/admin/reports` with the queue, detail and `J`/`K` shortcuts, `/admin/communities`, `/admin/communities/{id}`, `/admin/campaigns` as board and list. Board columns like the member board: `--sp-sunken`, `--sp-r2`. `PostPreview` looks like a post.
 - [ ] **Task 6: Administration.** `/admin/users` as cards, table and "Roles & access", `/admin/users/{id}`, `/admin/billing`, `/admin/audit`.
 
