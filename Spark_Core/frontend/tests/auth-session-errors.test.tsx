@@ -1,0 +1,181 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const router = { replace: vi.fn(), push: vi.fn() };
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => router,
+  usePathname: () => "/w/northstar",
+  useSearchParams: () => new URLSearchParams(),
+  useParams: () => ({ slug: "northstar" }),
+}));
+
+import { useEffect } from "react";
+import { AuthProvider, useAuth } from "../src/app/auth-context";
+
+const ME_PAYLOAD = {
+  user: { id: "u1", email: "casey@example.com", displayName: "Casey Member", avatarUrl: null, emailVerified: true },
+  workspaces: [{ workspaceId: "w1", workspaceName: "Northstar", workspaceSlug: "northstar", role: "owner" }],
+  platformRoles: ["platform_admin"],
+};
+
+function okMe() {
+  return new Response(JSON.stringify(ME_PAYLOAD), { status: 200, headers: { "content-type": "application/json" } });
+}
+
+function statusResponse(status: number, code: string) {
+  return new Response(JSON.stringify({ code, detail: `HTTP ${status}` }), {
+    status,
+    headers: { "content-type": "application/problem+json" },
+  });
+}
+
+function ProtectedProbe() {
+  const { user, workspaces, platformRoles, isAuthenticated, isLoading, refreshSession } = useAuth();
+  useEffect(() => {
+    if (!isLoading && !isAuthenticated) {
+      router.replace("/login?redirect=%2Fw%2Fnorthstar");
+    }
+  }, [isAuthenticated, isLoading]);
+
+  if (isLoading) return <p>Loading session</p>;
+  if (!isAuthenticated) return <p>Signed out view</p>;
+  return (
+    <div>
+      <p>Protected workspace content</p>
+      <p data-testid="user-email">{user?.email}</p>
+      <p data-testid="workspace-count">{workspaces.length}</p>
+      <p data-testid="role-count">{platformRoles.length}</p>
+      <button onClick={() => void refreshSession()} type="button">Refresh session</button>
+    </div>
+  );
+}
+
+beforeEach(() => {
+  router.replace.mockClear();
+  router.push.mockClear();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("AuthProvider session error handling", () => {
+  it.each([
+    ["429", () => statusResponse(429, "rate_limited")],
+    ["500", () => statusResponse(500, "internal_error")],
+    ["network failure", () => Promise.reject(new TypeError("Failed to fetch"))],
+  ])("keeps the signed-in user when refreshSession encounters %s", async (_label, nextResponse) => {
+    let call = 0;
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      call += 1;
+      return call === 1 ? okMe() : nextResponse();
+    }));
+
+    render(
+      <AuthProvider>
+        <ProtectedProbe />
+      </AuthProvider>,
+    );
+
+    expect(await screen.findByText("Protected workspace content")).toBeInTheDocument();
+    expect(screen.getByTestId("user-email")).toHaveTextContent("casey@example.com");
+    expect(screen.getByTestId("workspace-count")).toHaveTextContent("1");
+    expect(screen.getByTestId("role-count")).toHaveTextContent("1");
+
+    await userEvent.click(screen.getByRole("button", { name: "Refresh session" }));
+
+    await waitFor(() => expect(call).toBe(2));
+    expect(screen.getByText("Protected workspace content")).toBeInTheDocument();
+    expect(screen.getByTestId("user-email")).toHaveTextContent("casey@example.com");
+    expect(screen.getByTestId("workspace-count")).toHaveTextContent("1");
+    expect(screen.getByTestId("role-count")).toHaveTextContent("1");
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it("clears the signed-in user when refreshSession returns 401", async () => {
+    let call = 0;
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      call += 1;
+      return call === 1 ? okMe() : statusResponse(401, "session_expired");
+    }));
+
+    render(
+      <AuthProvider>
+        <ProtectedProbe />
+      </AuthProvider>,
+    );
+
+    expect(await screen.findByText("Protected workspace content")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Refresh session" }));
+
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/login?redirect=%2Fw%2Fnorthstar"));
+    expect(screen.queryByText("Protected workspace content")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["429", () => statusResponse(429, "rate_limited"), /too many requests/i],
+    ["500", () => statusResponse(500, "internal_error"), /could not check your session/i],
+    ["network failure", () => Promise.reject(new TypeError("Failed to fetch")), /unable to reach spark/i],
+  ])("shows retry error without redirecting or showing protected content when initial /me hits %s", async (_label, firstResponse, messagePattern) => {
+    let call = 0;
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      call += 1;
+      return call === 1 ? firstResponse() : okMe();
+    }));
+
+    render(
+      <AuthProvider>
+        <ProtectedProbe />
+      </AuthProvider>,
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(messagePattern);
+    expect(screen.queryByText("Protected workspace content")).not.toBeInTheDocument();
+    expect(screen.queryByText("Signed out view")).not.toBeInTheDocument();
+    expect(router.replace).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByText("Protected workspace content")).toBeInTheDocument();
+    expect(screen.getByTestId("user-email")).toHaveTextContent("casey@example.com");
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it("proceeds to signed-out redirect when retry after initial 500 returns 401", async () => {
+    let call = 0;
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      call += 1;
+      return call === 1 ? statusResponse(500, "internal_error") : statusResponse(401, "unauthenticated");
+    }));
+
+    render(
+      <AuthProvider>
+        <ProtectedProbe />
+      </AuthProvider>,
+    );
+
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(router.replace).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/login?redirect=%2Fw%2Fnorthstar"));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("redirects normally without an error banner when initial /me returns 401", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => statusResponse(401, "unauthenticated")));
+
+    render(
+      <AuthProvider>
+        <ProtectedProbe />
+      </AuthProvider>,
+    );
+
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/login?redirect=%2Fw%2Fnorthstar"));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByText("Protected workspace content")).not.toBeInTheDocument();
+  });
+});
