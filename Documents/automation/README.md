@@ -4,13 +4,14 @@ The pipeline protects a small production-ready MVP without turning the repositor
 
 ## Local and CI gate
 
-GitHub runs `.github/workflows/check.yml` on every pull request and on `main`. It calls the same scripts a person runs, from `Spark_Core`:
+GitHub runs `.github/workflows/check.yml` on every pull request and on `main`. It calls the same scripts a person runs, from `Spark_Core`. `.github/workflows/title.yml` adds the check `Title` on pull requests, and `.github/workflows/auto-merge.yml` turns on [auto-merge](pull-requests.md#low-risk-changes-merge-by-themselves) for those with only low-risk files:
 
 | Check | Runs | Same thing by hand |
 | --- | --- | --- |
 | Code | Documentation, lint, types, tests, builds | `pnpm check` |
 | Database | Fills a database with the code before the change, upgrades it, rebuilds the demo data, tests the rules inside PostgreSQL | `pnpm --filter @spark/backend db:migrate` on a database with data, then `test:database` |
 | Dependencies | Fails on a known vulnerability of level high or critical, in development tools too | `pnpm check:dependencies` |
+| Title | Fails when the title has another form than `type(scope): description` ([names](pull-requests.md#names)) | |
 
 Dependencies can turn red without a change in Spark, when a vulnerability becomes known. Update the package in its own pull request. Add specialized gates only when the related behavior exists.
 
