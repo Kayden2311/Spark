@@ -273,12 +273,12 @@ describe("health colours", () => {
 
   it("draws each Health mix slice in its table badge's dot colour", () => {
     const expected: Record<string, { tone: Tone; hex: string }> = {
-      "Needs review": { tone: "red", hex: "#ef4444" },
-      Growing: { tone: "green", hex: "#10b981" },
-      Slowing: { tone: "amber", hex: "#f59e0b" },
-      Steady: { tone: "blue", hex: "#2563eb" },
-      Quiet: { tone: "violet", hex: "#8b5cf6" },
-      Archived: { tone: "neutral", hex: "#94a3b8" },
+      "Needs review": { tone: "red", hex: "#c8303a" },
+      Growing: { tone: "green", hex: "#0e7c3a" },
+      Slowing: { tone: "amber", hex: "#b45d00" },
+      Steady: { tone: "blue", hex: "#1f6fe5" },
+      Quiet: { tone: "violet", hex: "#6250d6" },
+      Archived: { tone: "neutral", hex: "#5c6474" },
     };
     for (const group of HEALTH_GROUPS) {
       expect({ label: group.label, tone: HEALTH_TONE[group.key], color: group.color }).toEqual({ label: group.label, tone: expected[group.label]!.tone, color: expected[group.label]!.hex });

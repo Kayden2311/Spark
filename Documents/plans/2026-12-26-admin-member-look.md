@@ -56,7 +56,7 @@ Seen on 2026-12-26 at 1440 px, with `/w/northstar-labs` next to `/admin`:
 
 **Produces:** the names `--adm-accent`, `--adm-accent-hover`, `--adm-accent-ink`, `--adm-accent-soft` (they replace `--adm-blue*`), and `TONE_DOT` with the values below.
 
-- [ ] **Step 1: Write the failing test** `tests/admin-style.test.ts`:
+- [x] **Step 1: Write the failing test** `tests/admin-style.test.ts`:
 
 ```ts
 import { readFileSync } from "node:fs";
@@ -94,8 +94,8 @@ it("has no decorative gradient or glow", () => {
 });
 ```
 
-- [ ] **Step 2: Run it.** `pnpm --filter @spark/frontend exec vitest run tests/admin-style.test.ts` fails in all four tests.
-- [ ] **Step 3: Replace the token block** in `admin.css`:
+- [x] **Step 2: Run it.** `pnpm --filter @spark/frontend exec vitest run tests/admin-style.test.ts` fails in all four tests.
+- [x] **Step 3: Replace the token block** in `admin.css`:
 
 | Admin token | Value |
 | --- | --- |
@@ -117,8 +117,8 @@ it("has no decorative gradient or glow", () => {
 | Remove | `--adm-blue*`, `--adm-navy`, `--adm-glow*`, `--adm-shadow-lift`, `--adm-radius*`, every `--adm-rail*` |
 
   Where `--adm-blue-dark` coloured text, use `--adm-accent-ink`; on the hover of the primary button, use `--adm-accent-hover`.
-- [ ] **Step 4: Replace the colours written out in the rules:** greys such as `#eef1f5`, `#f1f4f9`, `#f3f6fb` become `var(--sp-sunken)`; pale reds become `var(--sp-danger-soft)` and dark reds `var(--sp-danger)`; ambers become `var(--sp-review)` and `var(--sp-review-soft)`; blue borders become `var(--sp-line-strong)`; `#fff` becomes `var(--sp-surface)`; the dark toast becomes `var(--sp-ink)`; a transparent colour becomes `color-mix(in srgb, var(--sp-ink) 32%, transparent)` with the member token it stands for. Blue focus shadows on fields become `var(--sp-ring)`. The avatar becomes flat: `--sp-accent-soft` with `--sp-accent-ink` letters, like `.appShell .avatar`; the large community mark becomes flat `--sp-ink`.
-- [ ] **Step 5: Set the tones** in `admin.css` (one rule per line, as now) and the same dots in `TONE_DOT` in `format.ts`:
+- [x] **Step 4: Replace the colours written out in the rules:** greys such as `#eef1f5`, `#f1f4f9`, `#f3f6fb` become `var(--sp-sunken)`; pale reds become `var(--sp-danger-soft)` and dark reds `var(--sp-danger)`; ambers become `var(--sp-review)` and `var(--sp-review-soft)`; blue borders become `var(--sp-line-strong)`; `#fff` becomes `var(--sp-surface)`; the dark toast becomes `var(--sp-ink)`; a transparent colour becomes `color-mix(in srgb, var(--sp-ink) 32%, transparent)` with the member token it stands for. Blue focus shadows on fields become `var(--sp-ring)`. The avatar becomes flat: `--sp-accent-soft` with `--sp-accent-ink` letters, like `.appShell .avatar`; the large community mark becomes flat `--sp-ink`.
+- [x] **Step 5: Set the tones** in `admin.css` (one rule per line, as now) and the same dots in `TONE_DOT` in `format.ts`:
 
 | Tone | fg | bg | dot |
 | --- | --- | --- | --- |
@@ -131,11 +131,11 @@ it("has no decorative gradient or glow", () => {
 | navy | `#1c1d29` | `#f0f0f5` | `#1c1d29` |
 
   Update the six hex values in "draws each Health mix slice in its table badge's dot colour" (`tests/admin-communities.test.tsx`) to these dots. That test stays otherwise as it is.
-- [ ] **Step 6: Replace the hex colours in the five TSX files** (`STATUS_HEX`, `STATUS_AMBER` and the `InlineBar` colours) with `TONE_DOT.red`, `.amber`, `.green`, `.blue` or `.neutral`. Afterwards `git grep -nE "#[0-9a-fA-F]{6}" src/app/admin -- "*.tsx"` finds nothing.
-- [ ] **Step 7: Alias the `--viz-*` tokens** of colour, line, ring, radius (`--viz-radius` and `--viz-radius-sm` are both `var(--sp-r2)`) and shadow in `viz.css` in the same way. Leave everything below the token block.
-- [ ] **Step 8: Remove the second copy of the font:** delete `_lib/font.ts` and its two uses in `layout.tsx`. The root layout already loads the same typeface as `--sp-font`.
-- [ ] **Step 9: Verify.** `tests/admin-style.test.ts` passes, then `pnpm --filter @spark/frontend lint`, `typecheck` and `test`. Look at `/admin` and at `/w/northstar-labs/insights`.
-- [ ] **Step 10: Commit** `feat(admin): take colours, type and shape from the member app`.
+- [x] **Step 6: Replace the hex colours in the five TSX files** (`STATUS_HEX`, `STATUS_AMBER` and the `InlineBar` colours) with `TONE_DOT.red`, `.amber`, `.green`, `.blue` or `.neutral`. Afterwards `git grep -nE "#[0-9a-fA-F]{6}" src/app/admin -- "*.tsx"` finds nothing.
+- [x] **Step 7: Alias the `--viz-*` tokens** of colour, line, ring, radius (`--viz-radius` and `--viz-radius-sm` are both `var(--sp-r2)`) and shadow in `viz.css` in the same way. Leave everything below the token block.
+- [x] **Step 8: Remove the second copy of the font:** delete `_lib/font.ts` and its two uses in `layout.tsx`. The root layout already loads the same typeface as `--sp-font`.
+- [x] **Step 9: Verify.** `tests/admin-style.test.ts` passes, then `pnpm --filter @spark/frontend lint`, `typecheck` and `test`. Look at `/admin` and at `/w/northstar-labs/insights`.
+- [x] **Step 10: Commit** `feat(admin): take colours, type and shape from the member app`.
 
 ### Task 2: The shell
 

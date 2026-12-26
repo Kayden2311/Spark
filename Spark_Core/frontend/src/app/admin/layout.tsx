@@ -13,7 +13,6 @@ import { AuditIcon, BillingIcon, ChartIcon, ChevronIcon, CloseIcon, CommunityIco
 import { Avatar } from "./_components/ui";
 import { SESSION_EXPIRED_EVENT } from "./_lib/api";
 import { isStaff, sectionForPath, visibleSections, type SectionId } from "./_lib/access";
-import { adminFont } from "./_lib/font";
 import { ROLE_LABELS } from "./_lib/format";
 import type { Overview, PlatformRole } from "./_lib/types";
 import { SparkLogo as SparkMark } from "../brand/spark-logo";
@@ -232,7 +231,7 @@ function Shell({ children }: { children: ReactNode }) {
   }, [menuOpen]);
 
   return (
-    <div className={`admShell ${adminFont.variable}`} data-rail={collapsed ? "collapsed" : "expanded"}>
+    <div className="admShell" data-rail={collapsed ? "collapsed" : "expanded"}>
       <SignalParticles className="admBackdrop" />
       <div aria-hidden="true" className="admGlow" />
       <a className="admSkip" href="#admin-main">Skip to content</a>
@@ -269,7 +268,7 @@ function Shell({ children }: { children: ReactNode }) {
 
 function CenteredMessage({ title, children }: { title: string; children?: ReactNode }) {
   return (
-    <div className={`admCentered ${adminFont.variable}`}>
+    <div className="admCentered">
       <div className="admCenteredCard" role="status">
         <SparkMark />
         <h1>{title}</h1>

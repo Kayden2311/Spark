@@ -11,7 +11,7 @@ import { ReasonDialog, type ReasonRequest } from "../_components/reason-dialog";
 import { Avatar, Badge, CheckboxFacet, EmptyState, ErrorBanner, FilterTabs, KeyValue, LoadMore, NoAccess, PageHeader, SkeletonRows, Tag } from "../_components/ui";
 import { adminApi, reloadIfStale } from "../_lib/api";
 import { canAccess } from "../_lib/access";
-import { REPORT_STATUS, formatCount, formatDate, formatDateTime, formatRelative, humanize } from "../_lib/format";
+import { REPORT_STATUS, TONE_DOT, formatCount, formatDate, formatDateTime, formatRelative, humanize } from "../_lib/format";
 import type { Report, ReportContext, ReportPreview, ReportStats, ReportStatus } from "../_lib/types";
 import { useAdminData } from "../_lib/use-admin-data";
 import { usePagedList } from "../_lib/use-paged-list";
@@ -128,7 +128,7 @@ function daysOpen(report: Report): number {
 /** Thin bar under a queue row: how long it has sat open, relative to a one-week horizon. Calm, then amber, then red. */
 function AgeBar({ report }: { report: Report }) {
   const days = daysOpen(report);
-  const color = days >= 3 ? "#ef4444" : days >= 1 ? "#f59e0b" : "#94a3b8";
+  const color = days >= 3 ? TONE_DOT.red : days >= 1 ? TONE_DOT.amber : TONE_DOT.neutral;
   const whole = Math.floor(days);
   return <InlineBar color={color} ratio={days / 7} title={whole === 0 ? "Reported today" : `Open ${whole} ${whole === 1 ? "day" : "days"}`} wide />;
 }

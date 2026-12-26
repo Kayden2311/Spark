@@ -12,7 +12,7 @@ import { ReasonDialog, type ReasonRequest } from "../_components/reason-dialog";
 import { Avatar, Badge, EmptyState, ErrorBanner, FilterTabs, LoadMore, NoAccess, PageHeader, Panel, RoleSummary, RowMenu, Segmented, SkeletonRows } from "../_components/ui";
 import { query } from "../_lib/api";
 import { PLATFORM_ROLES, canAccess } from "../_lib/access";
-import { ROLE_LABELS, USER_STATUS, formatDate, formatRelative } from "../_lib/format";
+import { ROLE_LABELS, TONE_DOT, USER_STATUS, formatDate, formatRelative } from "../_lib/format";
 import type { PlatformRole, UserStatus, UserSummary } from "../_lib/types";
 import { usePagedList } from "../_lib/use-paged-list";
 import { canChangeStatus, statusRequest } from "../_components/user-actions";
@@ -58,7 +58,7 @@ function PersonCard({ user, self, canChange, onViewDetails, onChangeStatus }: {
         <Badge tone={USER_STATUS[user.status].tone}>{USER_STATUS[user.status].label}</Badge>
         {riskTotal > 0 && (
           <span className="admPersonCardRisk">
-            <InlineBar color={riskTotal > 3 ? "#ef4444" : "#f59e0b"} ratio={riskTotal / 6} title={`${risk!.reportsAgainst} ${risk!.reportsAgainst === 1 ? "report" : "reports"} · ${risk!.hiddenPosts + risk!.hiddenComments} hidden`} />
+            <InlineBar color={riskTotal > 3 ? TONE_DOT.red : TONE_DOT.amber} ratio={riskTotal / 6} title={`${risk!.reportsAgainst} ${risk!.reportsAgainst === 1 ? "report" : "reports"} · ${risk!.hiddenPosts + risk!.hiddenComments} hidden`} />
           </span>
         )}
         <span className="admPersonCardMeta">{user.lastLoginAt ? `Active ${formatRelative(user.lastLoginAt)}` : "Never signed in"}</span>
@@ -197,7 +197,7 @@ function UsersList() {
                             {user.risk.hiddenPosts + user.risk.hiddenComments > 0 && <Badge tone="red">{user.risk.hiddenPosts + user.risk.hiddenComments} hidden</Badge>}
                           </div>
                           <InlineBar
-                            color={user.risk.reportsAgainst + user.risk.hiddenPosts + user.risk.hiddenComments > 3 ? "#ef4444" : "#f59e0b"}
+                            color={user.risk.reportsAgainst + user.risk.hiddenPosts + user.risk.hiddenComments > 3 ? TONE_DOT.red : TONE_DOT.amber}
                             ratio={(user.risk.reportsAgainst + user.risk.hiddenPosts + user.risk.hiddenComments) / 6}
                             title={`${user.risk.reportsAgainst} ${user.risk.reportsAgainst === 1 ? "report" : "reports"} · ${user.risk.hiddenPosts + user.risk.hiddenComments} hidden`}
                           />

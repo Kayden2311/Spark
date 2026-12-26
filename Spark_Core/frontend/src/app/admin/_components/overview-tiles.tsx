@@ -3,7 +3,7 @@
 import Link from "next/link";
 
 import { canAccess, canRead } from "../_lib/access";
-import { AUDIT_ACTIONS, describeAction, formatCount, formatDateTime, formatDuration, formatMoney, formatRelative } from "../_lib/format";
+import { AUDIT_ACTIONS, TONE_DOT, describeAction, formatCount, formatDateTime, formatDuration, formatMoney, formatRelative } from "../_lib/format";
 import { SERIES, VIZ } from "../_lib/palette";
 import type { ActivityResponse, AuditEntry, BillingOverview, MrrResponse, Overview, Page, ReportStats, SystemStatus } from "../_lib/types";
 import { BarList, ChartCard, Gauge } from "./charts";
@@ -122,9 +122,6 @@ export function moderatorTrendCards({ roles, overview, overviewError, reportStat
   return items;
 }
 
-/** A status colour, not a series colour: queue size is not a metric charted elsewhere. */
-const STATUS_AMBER = "#d97706";
-
 const QUEUES = [
   { section: "reports", label: "Reported content", href: "/admin/reports", value: (overview: Overview) => overview.reports.open },
   { section: "communities", label: "Flagged communities", href: "/admin/communities?status=flagged", value: (overview: Overview) => overview.communities.flagged },
@@ -149,7 +146,7 @@ export function NeedsAttentionTile({ roles, overview, error, onRetry }: { roles:
       title="Needs attention"
     >
       <BarList
-        color={STATUS_AMBER}
+        color={TONE_DOT.amber}
         items={rows.map((row) => ({ key: row.section, label: <Link href={row.href}>{row.label}</Link>, value: row.count }))}
       />
     </ChartCard>
