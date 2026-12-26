@@ -1,5 +1,7 @@
 # benny automation intent
 
+> **Needs Cursor and Slack.** Benny is dormant in Spark and requires Cursor Automations and Slack issue channels.
+
 ## what i want to automate
 
 i want two cursor automations that work together in one slack issue channel.

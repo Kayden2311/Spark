@@ -1,11 +1,10 @@
 ---
 name: make-bot-ui
-description: >- Use only when a person or another skill asks for it.
-  Use when building a custom UI (page, dashboard, buttons) that should wake a
-  Grok Bot over a webhook, when the user must provide a webhook sender key, or
-  when exposing that UI on Tailscale.
+description: "Use when building a custom UI (page, dashboard, buttons) that should wake a Grok Bot over a webhook, when the user must provide a webhook sender key, or when exposing that UI on Tailscale. Use only when a person or another skill asks for it."
 ---
 # How to make a bot UI
+
+> **Needs Cursor.** This skill depends on Cursor Automations (`update_state` routines, `api2.cursor.sh/automations` webhooks, and `SendToUser` secret requests). It does not work in Spark as-is.
 
 Build a page the user clicks. A server on this computer POSTs JSON to a webhook routine. The bot wakes with that JSON. Keep the sender key on the server. Do not put the sender key in the browser, in chat, or in this skill.
 

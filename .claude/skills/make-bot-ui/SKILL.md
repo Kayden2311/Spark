@@ -1,6 +1,6 @@
 ---
 name: make-bot-ui
-description: >- Use only when a person or another skill asks for it.
+description: "Use when building a custom UI (page, dashboard, buttons) that should wake a Grok Bot over a webhook, when the user must provide a webhook sender key, or when exposing that UI on Tailscale. Use only when a person or another skill asks for it."
 disable-model-invocation: true
 ---
 

@@ -34,17 +34,17 @@ When the model rule is missing and it matters, ask whether the user wants to pic
 
 ## Get set up
 
-1. Install with `/add-plugin pstack` in chat, or from Customize in the sidebar. Outside Cursor, run `npx skills add backnotprop/pstack` and pick the skills.
+1. These skills are already in this repository under `.agents/skills/` (for Codex and Antigravity) and `.claude/skills/` (for Claude Code). No installation is needed.
 2. Run [`/setup-pstack`](../setup-pstack/SKILL.md). It asks for a reasoning budget, maps a model to each role, and writes a rule. The rule applies to new chats. Then it offers once each to generate a verification skill and a formal verification skill for the project, unless the project already has one.
 3. Start a real task with `/kayden-mode`, a goal, and a check that can pass or fail.
 
-Installing changes nothing until the user invokes a skill. Only `/setup-pstack` loads from the user's words. The [PSTACK-NOTICE](../../PSTACK-NOTICE.md) and [guide page 1](../../docs/guide/01-setup.md) have the details. Offer to word their first prompt with them, per [`references/prompting.md`](references/prompting.md).
+These skills are already in this repository. Only `kayden-mode` may load automatically for multi-step work; `/setup-pstack` and the other imported skills run only when invoked. See [PSTACK-NOTICE](../../PSTACK-NOTICE.md) and [guide page 1](../../docs/guide/01-setup.md) for details. Offer to word their first prompt with them, per [`references/prompting.md`](references/prompting.md).
 
 If cost is the worry, say where the tokens go and how to spend fewer. pstack spends extra tokens on subagents and review panels. Rerun `/setup-pstack` and pick a smaller budget or cheaper models. A role set to `auto` or `inherit-parent` runs on the chat's model, which saves tokens when the chat runs on Auto or a cheaper model. A shorter panel list runs fewer subagents, one for each entry. Save `/kayden-mode` for work that needs rigor.
 
-pstack is built for Cursor, and it also installs in Claude Code with `/plugin marketplace add cursor/plugins`, then `/plugin install pstack@cursor-plugins`. There, each command takes a `pstack:` prefix, such as `/pstack:kayden-mode`. The [Claude Code adapter](../../docs/harness/claude-code.md) maps the Cursor names, and a step that needs a Cursor-only feature, such as Bugbot or Automations, is skipped with a one-line note.
+pstack was written for Cursor. In this repository, every skill is already in `.agents/skills/` with a wrapper in `.claude/skills/` (no `pstack:` prefix). The [Claude Code adapter](../../docs/harness/claude-code.md), [Codex adapter](../../docs/harness/codex.md), [Antigravity adapter](../../docs/harness/antigravity.md), and [Hermes adapter](../../docs/harness/hermes.md) map Cursor names, and Spark overrides live in [`spark.md`](../../docs/harness/spark.md).
 
-This mirror's skills also work in other harnesses (Claude Code, Codex, Pi, OpenCode, and others) through `npx skills add backnotprop/pstack`. The Harness section of [`kayden-mode`](../kayden-mode/SKILL.md) maps Cursor's subagent, question, transcript, and settings paths to the harness's own. Custom Modes and `/loop` are Cursor features.
+These skills are already in this repository for Claude Code, Codex, and Antigravity. Read [`spark.md`](../../docs/harness/spark.md) first, and use the Harness section of [`kayden-mode`](../kayden-mode/SKILL.md) to map Cursor's tool names and paths. Custom Modes and `/loop` are Cursor features.
 
 ## Start a task with `/kayden-mode`
 
@@ -143,7 +143,7 @@ Principles are one-rule skills that `/kayden-mode` reads and cites in its replie
 | A question got treated as the next step of the last task | Say "new task", or say the turn doesn't need the mode. |
 | A new model choice had no effect | The rule from `/setup-pstack` applies to new chats. Start one. |
 | Runs cost more than expected | See the cost paragraph under Get set up. |
-| A skill didn't load on its own | Only `/setup-pstack` loads from the user's words. The others load when the user types them or when `/kayden-mode` runs them, and it doesn't run every skill. |
+| A skill didn't load on its own | Only `kayden-mode` may load automatically for multi-step work in Spark. `/setup-pstack` and the other imported skills run only when a person or another skill invokes them. |
 | Parallel agents overwrote each other | Give each agent its own worktree, or run them as cloud agents, which each get their own machine. |
 | An overnight run moved but finished nothing | `/loop` needs a check that can pass or fail, not a duration. See [guide page 7](../../docs/guide/07-overnight.md). |
 | The reply claims success from a green build | Ask for the real command, flow, stored value, or profile. That's the prove-it-works principle. |

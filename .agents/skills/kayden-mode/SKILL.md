@@ -1,11 +1,13 @@
 ---
 name: kayden-mode
-description: kayden's agent style for concise, detailed responses, deliberate subagents, unslopped prose, simple code, and verified work. Use for kayden, /kayden-mode, or requests to work in this style. Use only when a person or another skill asks for it.
+description: kayden's agent style for concise, detailed responses, deliberate subagents, unslopped prose, simple code, and verified work. Use for multi-step work in Spark, kayden, /kayden-mode, or requests to work in this style.
 icon: crown
 color: yellow
 ---
 
 # Kayden mode
+
+**In Spark, read [`../../docs/harness/spark.md`](../../docs/harness/spark.md) before anything else. Where this skill, its playbooks, or any routed skill disagrees with `AGENTS.md` or `spark.md`, Spark's rules win.**
 
 Bundled skills live at `../<name>/SKILL.md` from this file, so put this file's absolute path in every `kayden-agent` prompt.
 
@@ -102,7 +104,7 @@ You own every subagent's work. Review the diff and write your own summary. A sec
 
 pstack was written for Cursor. In another harness (Claude Code, Codex, Pi, OpenCode, Antigravity, Hermes Agent, and others), read Cursor-specific instructions in this skill, its playbooks, and the routed skills through these mappings. If you can't tell which harness you are, check which of the paths below exist.
 
-- **Subagents.** `Task` means your subagent tool: `Agent` in Claude Code (`subagent_type: general-purpose`), `task` in OpenCode (`subagent_type: general`), `spawn_agent` in Codex, `invoke_subagent` in Antigravity (`TypeName: "self"` for code, `"research"` for read-only), `delegate_task` in Hermes Agent (one entry in `tasks` per worker). See `docs/harness/antigravity.md` for Antigravity tier, tool, and path mappings, and `docs/harness/hermes.md` for Hermes tool, subagent, model, and path mappings. Drop parameters your tool doesn't have. `environment: "cloud"` means a Cursor cloud agent. Elsewhere, run that agent locally in its own worktree. If your harness has no subagent tool, as in Pi without an extension, do each delegated step yourself, one after another.
+- **Subagents.** `Task` means your subagent tool: `Agent` in Claude Code (`subagent_type: general-purpose`), `task` in OpenCode (`subagent_type: general`), Codex subagents (exact tool schema unverified; see `docs/harness/codex.md`), `invoke_subagent` in Antigravity (`TypeName: "self"` for code, `"research"` for read-only), `delegate_task` in Hermes Agent (one entry in `tasks` per worker). See `docs/harness/antigravity.md`, `docs/harness/claude-code.md`, `docs/harness/codex.md`, and `docs/harness/hermes.md` for tool, subagent, model, and path mappings, and `docs/harness/spark.md` for Spark overrides. Drop parameters your tool doesn't have. `environment: "cloud"` means a Cursor cloud agent. Elsewhere, run that agent locally in its own worktree. If your harness has no subagent tool, as in Pi without an extension, do each delegated step yourself, one after another.
 - **`kayden-agent`.** Where it isn't registered as a subagent, spawn a general subagent whose prompt starts with: "Read <this file's absolute path> in full, including its Principles section, before any work." Then give the task.
 - **Model settings.** Cursor loads `~/.cursor/rules/pstack-models.mdc` and Claude Code loads `~/.claude/rules/pstack-models.md` automatically. Elsewhere, `/setup-pstack` writes `~/.agents/pstack-models.md`. Read it at task start if it exists.
 - **Models.** pstack names models with Cursor slugs, which pack the family, version, reasoning level, and speed into one name (`claude-opus-5-5-xhigh-fast`). Translate each slug into what your subagent tool takes. Use the same family at the closest version you can run, and set the level with the tool's effort option if it has one (`effort` on Claude Code's `Agent`). Skip what the tool can't set, such as `-fast`. A settings value such as `opus high` is already translated. Pass a model on every spawn. `kayden-agent`'s file names no model, so a spawn without one runs on the parent's model. When your harness can't run a model of that family, use the parent's model and say so.

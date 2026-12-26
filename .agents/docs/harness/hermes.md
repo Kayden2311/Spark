@@ -2,9 +2,9 @@
 
 pstack skills use Cursor names. In [Hermes Agent](https://github.com/NousResearch/hermes-agent), read this file once per session, then map each Cursor name in a skill with the tables below. `<pstack>` means the folder that holds `skills/` and `docs/`. If a Cursor field has no row, drop it and say so. Never pass a field or value the tool schema rejects.
 
-Install a skill from this repo with `hermes skills install backnotprop/pstack/<name>`, one name per skill. To run the whole repo from a clone instead, add its `skills/` folder to `skills.external_dirs` in `config.yaml` and Hermes loads every skill in place.
+These skills are already in this repository under `.agents/skills/`.
 
-Hermes ignores `disable-model-invocation: true`, so each installed pstack skill sits in the always-injected skill index and Hermes may route to it on its own. Install the skills you want rather than all of them, turn the rest off with `hermes skills config`, and raise `skills.index_desc_limit` (default 60) if pstack's descriptions clip mid-sentence.
+Hermes ignores `disable-model-invocation: true`, so each installed pstack skill sits in the always-injected skill index and Hermes may route to it on its own. Turn unused skills off with `hermes skills config`, and raise `skills.index_desc_limit` (default 60) if pstack's descriptions clip mid-sentence.
 
 ## Tools
 
@@ -65,7 +65,7 @@ Follow its steps with these changes:
 | `.cursor/skills/`, `~/.cursor/skills/` | `$HERMES_HOME/skills/<category>/<name>/`, where `$HERMES_HOME` is `~/.hermes` or `~/.hermes/profiles/<name>/`. Shared folders listed in `skills.external_dirs` load too. |
 | `.cursor/rules/*.mdc`, always-applied rules | `AGENTS.md`, `.hermes.md`, or `CLAUDE.md` in the project. Hermes never reads `.mdc` files. |
 | Repo-local skills | `<root>/.hermes/skills/` and `<root>/.agents/skills/`, which load only after `hermes skills trust <root>`. |
-| `~/.cursor/plugins/`, `.cursor-plugin/plugin.json` | `$HERMES_HOME/plugins/`, installed with `hermes plugins install`. The root `plugin.json` here is not a Hermes plugin. |
+| `~/.cursor/plugins/`, `.cursor-plugin/plugin.json` | `$HERMES_HOME/plugins/`, installed with `hermes plugins install`. Spark does not include a root `plugin.json`. |
 | `https://github.com/cursor/plugins/blob/main/pstack/<path>` | `<pstack>/<path>` when that file exists. Read the local copy and never fetch it. Give the user the URL when they need a link. |
 | Transcripts in `~/.cursor/projects/<slug>/agent-transcripts/` | `$HERMES_HOME/state.db`, a SQLite store with full-text search. Read it with the `session_search` deferred tool, or with `hermes sessions list` and `hermes sessions export <id>`. |
 

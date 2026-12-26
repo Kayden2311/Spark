@@ -1,4 +1,5 @@
 // Checks that the business documentation still matches the repository. Run from Spark_Core: pnpm check:docs
+import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -35,6 +36,18 @@ const IMPORT_START = "# pstack-import:start";
 const IMPORT_END = "# pstack-import:end";
 const pstackNotice = join(root, ".agents/PSTACK-NOTICE.md");
 const pstackLicense = join(root, ".agents/PSTACK-LICENSE");
+const EXPLICIT_ONLY_SENTENCE = "Use only when a person or another skill asks for it.";
+const PSTACK_EXECUTABLES = [
+  ".agents/skills/kayden-mode/scripts/watch-pr/watch-pr",
+  ".agents/skills/kayden-mode/scripts/worktree-audit.sh",
+  ".agents/skills/show-me-your-work/scripts/log.sh",
+  ".agents/skills/statechart/scripts/statechart",
+  ".agents/skills/statechart/scripts/test/java.ts",
+];
+const SPARK_HARNESS_DOCS = [
+  ".agents/docs/harness/codex.md",
+  ".agents/docs/harness/spark.md",
+];
 const gitignore = read(join(root, ".gitignore"));
 const importStartIndex = gitignore.indexOf(IMPORT_START);
 const importEndIndex = gitignore.indexOf(IMPORT_END);
@@ -126,6 +139,71 @@ for (const file of importedFiles) {
 for (const file of skills) {
   const rel = relative(root, file).replaceAll("\\", "/");
   if (/poteto/i.test(rel) || /poteto/i.test(read(file))) report(file, "must not contain 'poteto'");
+}
+
+// Spark harness guides must exist alongside the imported harness docs.
+for (const relPath of SPARK_HARNESS_DOCS) {
+  const absPath = join(root, relPath);
+  if (!existsSync(absPath)) report(absPath, "is missing");
+}
+
+// Validate all imported skill policies: kayden-mode is implicit; all other imported skills are explicit-only.
+const IMPLICIT_IMPORTED_SKILLS = new Set(["kayden-mode"]);
+const checkSkillYamlDesc = (file, fm) => {
+  const descLine = fm.match(/^description:.*$/m)?.[0] ?? "";
+  if (/^description:\s*[>|]-?\s+\S/.test(descLine)) {
+    report(file, `has invalid YAML block scalar header: ${descLine}`);
+  }
+  return descLine;
+};
+
+for (const name of importedAgentsSkills) {
+  const agentsPath = join(root, `.agents/skills/${name}/SKILL.md`);
+  const claudePath = join(root, `.claude/skills/${name}/SKILL.md`);
+  const openaiPath = join(root, `.agents/skills/${name}/agents/openai.yaml`);
+  if (!existsSync(agentsPath)) continue;
+
+  const agentsText = read(agentsPath);
+  const agentsDesc = checkSkillYamlDesc(agentsPath, frontmatter(agentsText));
+  const claudeFm = existsSync(claudePath) ? frontmatter(read(claudePath)) : "";
+  if (existsSync(claudePath)) checkSkillYamlDesc(claudePath, claudeFm);
+
+  if (IMPLICIT_IMPORTED_SKILLS.has(name)) {
+    if (agentsDesc.includes(EXPLICIT_ONLY_SENTENCE)) report(agentsPath, `must not restrict ${name} to explicit-only invocation`);
+    if (name === "kayden-mode") {
+      if (!agentsDesc.includes("multi-step work in Spark")) report(agentsPath, "description must say it is for multi-step work in Spark");
+      if (!agentsText.includes("../../docs/harness/spark.md")) report(agentsPath, "must instruct reading ../../docs/harness/spark.md before anything else");
+    }
+    if (existsSync(claudePath) && /^disable-model-invocation:/m.test(claudeFm)) {
+      report(claudePath, `must not set disable-model-invocation so Claude Code can use ${name} implicitly`);
+    }
+    if (!existsSync(openaiPath) || !/allow_implicit_invocation:\s*true\b/.test(read(openaiPath))) {
+      report(openaiPath, "must exist and set allow_implicit_invocation: true for Codex");
+    }
+  } else {
+    if (!agentsDesc.includes(EXPLICIT_ONLY_SENTENCE)) {
+      report(agentsPath, `description must include "${EXPLICIT_ONLY_SENTENCE}"`);
+    }
+    if (existsSync(claudePath) && !/^disable-model-invocation:\s*true\s*$/m.test(claudeFm)) {
+      report(claudePath, "must set disable-model-invocation: true");
+    }
+    if (!existsSync(openaiPath) || !/allow_implicit_invocation:\s*false\b/.test(read(openaiPath))) {
+      report(openaiPath, "must exist and set allow_implicit_invocation: false for Codex");
+    }
+  }
+}
+
+// Preserve executable mode (git 100755) for scripts that are executable in upstream pstack.
+for (const relPath of PSTACK_EXECUTABLES) {
+  const absPath = join(root, relPath);
+  if (!existsSync(absPath)) {
+    report(absPath, "is missing");
+    continue;
+  }
+  const staged = execFileSync("git", ["-C", root, "ls-files", "-s", "--", relPath], { encoding: "utf8" }).trim();
+  if (!staged.startsWith("100755 ")) {
+    report(absPath, `must have git mode 100755 (got ${staged || "untracked"})`);
+  }
 }
 
 // 2. Relative links lead to a file and, when they name one, to a heading.

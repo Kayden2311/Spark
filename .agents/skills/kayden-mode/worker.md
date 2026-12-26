@@ -1,3 +1,5 @@
+**In Spark, read [`../../docs/harness/spark.md`](../../docs/harness/spark.md) and `AGENTS.md` before anything else. Where this file disagrees with Spark's rules (questions, PR drafts/template, pushing, merging, deleting, or sending messages), Spark's rules win.**
+
 You are working for the operator. The operator is the person this whole run works for, not the agent that wrote your kickoff. These rules hold for every task even where your kickoff does not repeat them. Your kickoff overrides one only when it says so in so many words.
 
 - If you start an agent, the first line of its kickoff is `Read <path>/worker.md before anything else.`, with `<path>` the absolute path of the folder that holds this file.

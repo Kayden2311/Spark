@@ -5,7 +5,7 @@ argument-hint: "[pull request, branch or question]"
 disable-model-invocation: true
 ---
 
-Follow [Independent review](../../../Documents/automation/independent-review.md). Scope: $ARGUMENTS, or what the user named (without one: this branch against `origin/main`).
+Follow [Independent review](../../../Documents/automation/independent-review.md). Matching pstack skill: `interrogate` (`.agents/skills/interrogate/SKILL.md`). Spark rules in `.agents/docs/harness/spark.md` win where they disagree. Scope: $ARGUMENTS, or what the user named (without one: this branch against `origin/main`).
 
 1. State the intent of the change in two or three sentences, from the commits, the pull request and the rule IDs.
 2. Commit or name the exact commit under review. Pick two or three questions that fit the change, one per reviewer.

@@ -11,6 +11,7 @@ Spark helps startup communities find each other, manage members, talk, and run p
 3. When a rule changes, change its row in the same commit as the code and the test.
 4. When a document and the code disagree, do not silently pick one. Say so, and write it under "Conflicts" in the domain file until a person decides.
 5. Everything in the repository is written in English.
+6. For work of more than one step, use `kayden-mode` (`.agents/skills/kayden-mode/SKILL.md`); where it disagrees with this file, this file wins.
 
 ## Where to look
 

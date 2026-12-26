@@ -1,5 +1,7 @@
 # benny
 
+> **Needs Cursor and Slack.** Benny is a dormant automation pack built for Cursor Automations and Slack issue channels. It does not run in Spark.
+
 benny gives you two cursor automations for slack issue reports. one triages each report. the other reproduces confirmed bugs and may prepare a small draft fix.
 
 the files in this directory are dormant setup and automation sources. they do not appear as slash skills.
