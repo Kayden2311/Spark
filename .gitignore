@@ -3,10 +3,12 @@
 !.agents/skills/
 .agents/skills/*
 !.agents/skills/spark-*/
+!.agents/skills/verify-spark/
 .claude/*
 !.claude/skills/
 .claude/skills/*
 !.claude/skills/spark-*/
+!.claude/skills/verify-spark/
 .codex/
 skills-lock.json
 

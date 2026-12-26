@@ -30,6 +30,10 @@ for (const file of [dictionary, claude]) {
 const ruleFiles = files(business, /\.md$/);
 const skillsIn = (folder) => (existsSync(join(root, folder)) ? files(join(root, folder), /[\\/]spark-[\w-]+[\\/]SKILL\.md$/) : []);
 const skills = [...skillsIn(".claude/skills"), ...skillsIn(".agents/skills")];
+const verifySparkAgentsDir = join(root, ".agents/skills/verify-spark");
+const verifySparkAgentsSkill = join(verifySparkAgentsDir, "SKILL.md");
+const verifySparkClaudeSkill = join(root, ".claude/skills/verify-spark/SKILL.md");
+const verifySparkMarkdown = existsSync(verifySparkAgentsDir) ? files(verifySparkAgentsDir, /\.md$/i) : [];
 
 // Imported pstack skills are allow-listed in .gitignore between marker lines so personal skills stay ignored.
 const IMPORT_START = "# pstack-import:start";
@@ -83,7 +87,7 @@ for (const relDir of importedDirs) {
 if (existsSync(pstackNotice)) importedFiles.push(pstackNotice);
 
 const importedMarkdown = importedFiles.filter((file) => /\.md$/i.test(file));
-const markdown = [dictionary, claude, join(root, "README.md"), join(root, "Spark_Core/README.md"), ...skills, ...importedMarkdown, ...files(join(root, "Documents"), /\.md$/)];
+const markdown = [dictionary, claude, join(root, "README.md"), join(root, "Spark_Core/README.md"), ...skills, ...verifySparkMarkdown, ...(existsSync(verifySparkClaudeSkill) ? [verifySparkClaudeSkill] : []), ...importedMarkdown, ...files(join(root, "Documents"), /\.md$/)];
 
 // 1. The dictionary stays short enough to be read in full, and leads to every rule file.
 const lines = read(dictionary).trimEnd().split("\n").length;
@@ -145,6 +149,30 @@ for (const file of skills) {
 for (const relPath of SPARK_HARNESS_DOCS) {
   const absPath = join(root, relPath);
   if (!existsSync(absPath)) report(absPath, "is missing");
+}
+
+// verify-spark lives in .agents/skills/verify-spark/ with a Claude Code pointer in .claude/skills/verify-spark/.
+if (!existsSync(verifySparkAgentsSkill)) {
+  report(verifySparkAgentsSkill, "is missing");
+} else {
+  const fm = frontmatter(read(verifySparkAgentsSkill));
+  if (!/^name:\s*verify-spark\s*$/m.test(fm)) report(verifySparkAgentsSkill, "frontmatter must set name: verify-spark");
+  if (!/^description:\s*\S+/m.test(fm)) report(verifySparkAgentsSkill, "frontmatter must include a non-empty description");
+  if (/^(argument-hint|disable-model-invocation):/m.test(fm)) {
+    report(verifySparkAgentsSkill, "must not hold argument-hint or disable-model-invocation in frontmatter, which hides a skill from Antigravity");
+  }
+}
+if (!existsSync(verifySparkClaudeSkill)) {
+  report(verifySparkClaudeSkill, "is missing");
+} else if (!read(verifySparkClaudeSkill).includes(".agents/skills/verify-spark/SKILL.md")) {
+  report(verifySparkClaudeSkill, "must point to .agents/skills/verify-spark/SKILL.md");
+}
+if (!existsSync(join(verifySparkAgentsDir, "features/README.md"))) {
+  report(join(verifySparkAgentsDir, "features/README.md"), "is missing");
+}
+for (const file of [...verifySparkMarkdown, ...(existsSync(verifySparkClaudeSkill) ? [verifySparkClaudeSkill] : [])]) {
+  const rel = relative(root, file).replaceAll("\\", "/");
+  if (/poteto/i.test(rel) || /poteto/i.test(read(file))) report(file, "must not contain 'poteto'");
 }
 
 // Validate all imported skill policies: kayden-mode is implicit; all other imported skills are explicit-only.
