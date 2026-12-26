@@ -290,6 +290,15 @@ describe("review fixes", () => {
     await waitFor(() => expect(listCalls).toBe(2));
   });
 
+  it("names every audit target in the plural", async () => {
+    auth.platformRoles = ["platform_admin"];
+    navigation.pathname = "/admin/audit";
+    mockApi({ "GET /api/v1/admin/overview": json(overview), "GET /api/v1/admin/audit-logs": json({ items: [], nextCursor: null }) });
+    render(<AdminLayout><AuditLogPage /></AdminLayout>);
+    const target = await screen.findByRole("combobox", { name: "Target" });
+    expect(within(target).getAllByRole("option").slice(1).map((option) => option.textContent)).toEqual(["Reports", "Communities", "Users", "Campaigns"]);
+  });
+
   it("clears every audit filter in one navigation", async () => {
     auth.platformRoles = ["platform_admin"];
     navigation.pathname = "/admin/audit";
