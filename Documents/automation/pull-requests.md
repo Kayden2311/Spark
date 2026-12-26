@@ -42,4 +42,4 @@ gh pr merge <number> --squash --match-head-commit <sha>
 
 ## What GitHub enforces
 
-The checks run on every pull request, but nothing stops a merge while they are red. That takes a ruleset on `main` that requires a pull request and the three checks. It is a repository setting, not a file, and it is not configured yet.
+The ruleset "main: checks must be green" lets a commit into `main` only when `Code`, `Database` and `Dependencies` passed on it, whoever or whatever wrote it, with no exception for owners. It does not ask for a review, and a branch may be behind `main`. It is a repository setting, not a file.

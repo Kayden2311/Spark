@@ -23,7 +23,7 @@ A missing command, unavailable dependency, zero-test suite where tests are requi
 3. **Merge:** merge only the tested commit after all blocking findings and required checks are resolved.
 4. **Release:** build once from trusted main, promote the same artifact, run migrations separately, and smoke-test.
 
-Stages 1 and 2 exist. A red check does not block a merge until a ruleset requires it ([what GitHub enforces](pull-requests.md#what-github-enforces)). Remote CODEOWNERS, rulesets, review gates, release workflows, environments, and scheduled maintenance are proposals until configured and verified on GitHub.
+Stages 1 and 2 exist. A red check blocks a merge ([what GitHub enforces](pull-requests.md#what-github-enforces)). Remote CODEOWNERS, review gates, release workflows, environments, and scheduled maintenance are proposals until configured and verified on GitHub.
 
 ## Security
 

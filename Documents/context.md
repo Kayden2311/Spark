@@ -25,7 +25,7 @@ Overview, Analytics, Reports and Communities in the staff console are dashboards
 
 ### What is implemented
 
-- Business behavior, one file per area with the function and the test behind each rule: [business rules](business/), indexed by [CLAUDE.md](../CLAUDE.md).
+- Business behavior, one file per area with the function and the test behind each rule: [business rules](business/), indexed by [AGENTS.md](../AGENTS.md).
 - Every endpoint with its limits: [API reference](architecture/api.md).
 - Tables, database functions and migrations: [database schema](architecture/database-schema.md).
 - What is still missing: [delivery backlog](architecture/backend-delivery-backlog.md).

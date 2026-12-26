@@ -23,7 +23,7 @@ Two agents that write to the same place overwrite each other. Settle these befor
 | Emails | Not apart: the worker of any running lane sends them, with links to its own port. To test an email, stop the other lanes | A link opens another lane; the data is the same |
 | Migration numbers | One agent writes migrations. When two branches have one, the second to land takes the next number and a later `when` in `meta/_journal.json` | `readMigrations` refuses an equal or earlier `when`; without it, existing databases skip the migration |
 | Rule IDs | The next free number at the moment of landing | `pnpm check:docs` fails on a number used twice |
-| `CLAUDE.md`, `outcomes.ts`, `schema.ts`, `pnpm-lock.yaml` | One agent, or the lead | A merge conflict |
+| `AGENTS.md`, `outcomes.ts`, `schema.ts`, `pnpm-lock.yaml` | One agent, or the lead | A merge conflict |
 
 A lane, from the main checkout:
 

@@ -1,11 +1,13 @@
 # Local agent and editor configuration
-.agents/
+.agents/*
+!.agents/skills/
+.agents/skills/*
+!.agents/skills/spark-*/
 .claude/*
 !.claude/skills/
 .claude/skills/*
 !.claude/skills/spark-*/
 .codex/
-AGENTS.md
 skills-lock.json
 
 # Dependencies and package-manager state

@@ -63,7 +63,7 @@ GitHub runs the same checks on every pull request. They are a documentation chec
 
 ## Documentation
 
-- [Dictionary: words, rules and where to look](CLAUDE.md) (start here)
+- [Dictionary: words, rules and where to look](AGENTS.md) (start here; AI tools too)
 - [Business rules by area](Documents/business/)
 - [API reference](Documents/architecture/api.md)
 - [Product and architecture context](Documents/context.md)
