@@ -41,7 +41,7 @@ Merge only the exact commit that passed the checks and the review, when a person
 
 A candidate is eligible when:
 
-- the checks `Code`, `Database` and `Dependencies` passed on that commit;
+- the [required checks](#what-github-enforces) passed on that commit;
 - a [high-risk change](independent-review.md) was tried by someone who did not write it;
 - required owner approvals are current, and no request for changes or blocking finding remains;
 - migrations and release notes are present when required.
@@ -58,7 +58,7 @@ gh pr merge <number> --squash --match-head-commit <sha>
 
 ## Low-risk changes merge by themselves
 
-Decided by the owner on 2026-12-26. When a person asked for the change and it is finished, an agent may commit, push, open the pull request and turn on auto-merge without asking again. GitHub then merges it once the three checks pass.
+Decided by the owner on 2026-12-26. When a person asked for the change and it is finished, an agent may commit, push, open the pull request and turn on auto-merge without asking again. GitHub then merges it once the [required checks](#what-github-enforces) pass.
 
 ```bash
 gh pr merge <number> --squash --auto --match-head-commit <sha>
@@ -81,4 +81,6 @@ gh pr merge <number> --squash --auto --match-head-commit <sha>
 
 ## What GitHub enforces
 
-The ruleset "main: checks must be green" lets a commit into `main` only when `Code`, `Database` and `Dependencies` passed on it, whoever or whatever wrote it, with no exception for owners. `Title` is not in that list, so a merge does not wait for it. The ruleset does not ask for a review, and a branch may be behind `main`. It is a repository setting, not a file.
+The ruleset "main: checks must be green" lets a commit into `main` only when `Code`, `Database`, `Dependencies` and `Title` passed on it, whoever or whatever wrote it, with no exception for owners. `Title` runs on pull requests only, so a commit that was never in one is refused. The ruleset does not ask for a review, and a branch may be behind `main`.
+
+It is a repository setting, not a file. This paragraph is the only list of the required checks: whoever changes the setting changes it in the same step, and other documents link here.
