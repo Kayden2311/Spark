@@ -8,6 +8,22 @@ A pull request is opened, watched and merged. Each step has its own permission: 
 2. Run `pnpm check` and `pnpm --filter @spark/backend test:database` on the commit you push, and `pnpm check:dependencies` when the lockfile changed.
 3. Fill in `.github/pull_request_template.md`. **Blast radius** names what else could break and the one fact that makes the change safe, with how it was proven. **Verification** says what was not tried.
 
+### Names
+
+Commits and pull request titles have the same form: `type(scope): description`, for example `fix(admin): name the audit filter correctly`. The scope is one lower-case word for the part that changed, such as `auth`, `admin`, `db` or `web`; leave it out when there is no single one. The description has no full stop at the end.
+
+| Type | For |
+| --- | --- |
+| `feat` | Something people can do or see that they could not before |
+| `fix` | A mistake corrected |
+| `docs` | Documents only |
+| `test` | Tests only |
+| `refactor`, `perf` | Same behavior with a different structure, or faster |
+| `chore`, `build`, `ci` | Upkeep, dependencies and builds, GitHub checks |
+| `revert` | An earlier change taken back |
+
+The check `Title` (`.github/workflows/title.yml`) fails for a title in another form. Nothing checks commits, so look at `git log` before writing one.
+
 ## Watch
 
 Work in this order, because each step can change the next: conflicts, comments, checks.
@@ -65,4 +81,4 @@ gh pr merge <number> --squash --auto --match-head-commit <sha>
 
 ## What GitHub enforces
 
-The ruleset "main: checks must be green" lets a commit into `main` only when `Code`, `Database` and `Dependencies` passed on it, whoever or whatever wrote it, with no exception for owners. It does not ask for a review, and a branch may be behind `main`. It is a repository setting, not a file.
+The ruleset "main: checks must be green" lets a commit into `main` only when `Code`, `Database` and `Dependencies` passed on it, whoever or whatever wrote it, with no exception for owners. `Title` is not in that list, so a merge does not wait for it. The ruleset does not ask for a review, and a branch may be behind `main`. It is a repository setting, not a file.

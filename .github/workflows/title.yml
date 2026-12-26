@@ -1,0 +1,23 @@
+# The title of a pull request follows the same form as a commit; see Documents/automation/pull-requests.md.
+name: Title
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  title:
+    name: Title
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      # The title is untrusted text: it reaches the script as a variable, never as part of the script.
+      - env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          form='^(feat|fix|docs|test|refactor|perf|chore|ci|build|revert)(\([a-z0-9-]+\))?!?: [^ ].*[^. ]$'
+          if [[ "$TITLE" =~ $form ]]; then echo "The title is fine."; exit 0; fi
+          echo "::error::Write the title as type(scope): description, for example: fix(admin): name the audit filter correctly"
+          exit 1
