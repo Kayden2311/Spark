@@ -24,7 +24,7 @@ Preconditions:
 - **Send invitation.** On `/w/verify-<runId>/members`, click `Invite people`, fill `Email address` with `verify-<runId>-member@spark.test`, click `Send invitation`. Dialog shows `Invitation on its way`, and the email appears under pending invitations after closing the dialog.
 - **Accept as new user.** Poll Mailpit for `/invitations/accept#token=<64-hex>` sent to the invitee. Open it in a separate browser context. Verify heading `Join verify-<runId>` and confirm `#token=` was stripped from the URL.
 - **Sign up and join.** Click `Create account`, complete `/signup?redirect=%2Finvitations%2Faccept`, return to `/invitations/accept`, and click `Join verify-<runId>`. Browser lands on `/w/verify-<runId>`.
-- **Confirm membership.** `GET /api/v1/workspaces/<id>/members` as owner shows 2 active members including the invitee. `GET /api/v1/me` as invitee confirms `user.emailVerified === true`.
+- **Confirm membership.** `GET /api/v1/workspaces/<id>/members` as owner shows 2 active members: the owner with `role === "owner"` and the invitee with `role === "member"`. `GET /api/v1/me` as invitee confirms matching `user.email` and `user.emailVerified === true`. `GET /api/v1/workspaces/<id>/invitations` as invitee returns `403 insufficient_role`.
 - **Proof.** Screenshots `j2-01` through `j2-05` plus redacted API events in `summary.json`.
 
 ## Gotchas
