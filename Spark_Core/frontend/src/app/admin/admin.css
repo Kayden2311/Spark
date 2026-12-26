@@ -63,78 +63,78 @@
 .admSkip { position: absolute; z-index: 100; top: 12px; left: 12px; padding: 8px 14px; border-radius: var(--sp-r2); color: var(--sp-surface); background: var(--adm-accent); transform: translateY(-200%); }
 .admSkip:focus { transform: none; }
 
-/* ---------- Sidebar: light, collapsible to a 64px icon rail ----------
-   Icons, the logo and group spacing keep the same position in both states; only the width animates and the
-   text fades, so nothing jumps. Geometry: 10px nav padding + 13px link padding puts every 18px icon on the
+/* ---------- Sidebar: light grey, collapsible to a 64px icon rail ----------
+   Geometry: 8px nav padding + 16px link padding when collapsed puts every 16px icon on the
    64px rail's centre line (x = 32). */
 .admShell { transition: grid-template-columns .22s cubic-bezier(.2, .8, .2, 1); }
 .admShell[data-rail="collapsed"] { --adm-sidebar: 64px; }
-.admSidebar { position: sticky; top: 0; z-index: 40; display: flex; height: 100dvh; flex-direction: column; overflow: hidden; border-right: 1px solid var(--adm-line); color: var(--adm-text); background: var(--adm-surface); }
-.admSidebar svg { width: 18px; height: 18px; }
+.admSidebar { position: sticky; top: 0; z-index: 40; display: flex; height: 100dvh; flex-direction: column; overflow: clip; border-right: 1px solid var(--adm-line); color: var(--adm-muted); background: var(--sp-side); }
+.admSidebar svg { width: 16px; height: 16px; }
 .admFade { transition: opacity .16s ease; white-space: nowrap; }
-.admBrandRow { display: flex; flex: none; align-items: center; height: 60px; padding: 0 16px; border-bottom: 1px solid var(--adm-line); }
+.admBrandRow { display: flex; flex: none; align-items: center; height: 52px; padding: 0 18px; border-bottom: 1px solid var(--adm-line); }
 .admBrand { display: flex; align-items: center; gap: 10px; min-width: 0; color: var(--adm-ink); text-decoration: none; }
-.admBrandMark { display: grid; width: 32px; height: 32px; flex: none; place-items: center; }
-.admBrandMark .sparkMark { width: 32px; height: 32px; }
+.admBrandMark { display: grid; width: 28px; height: 28px; flex: none; place-items: center; }
+.admBrandMark .sparkMark { width: 24px; height: 24px; }
 .admBrandText { display: grid; min-width: 0; line-height: 1.2; }
-.admBrandText strong { font-size: var(--adm-text-sm); font-weight: 700; letter-spacing: -.01em; }
-.admBrandText span { color: var(--adm-subtle); font-size: var(--adm-text-2xs); font-weight: 500; }
-.admNav { display: flex; flex: 1; flex-direction: column; gap: 14px; overflow-x: hidden; overflow-y: auto; padding: 14px 10px; scrollbar-width: thin; scrollbar-color: var(--adm-line-strong) transparent; }
-.admNavGroup ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.admBrandText strong { font-size: var(--adm-text-sm); font-weight: 600; letter-spacing: -.01em; }
+.admBrandText span { color: var(--adm-subtle); font-size: var(--adm-text-3xs); font-weight: 500; }
+.admNav { display: flex; flex: 1; flex-direction: column; gap: 16px; overflow-x: hidden; overflow-y: auto; padding: 8px; scrollbar-width: thin; scrollbar-color: var(--adm-line-strong) transparent; }
+.admNavGroup ul { display: grid; gap: 1px; margin: 0; padding: 0; list-style: none; }
 /* The label row keeps its height when collapsed (a divider takes its place), so items never move vertically. */
-.admNavGroupLabel { position: relative; height: 26px; margin: 0; padding: 0 13px; overflow: hidden; color: var(--adm-faint); font-size: var(--adm-text-3xs); font-weight: 700; letter-spacing: .07em; line-height: 22px; }
-.admNavGroupLabel::after { content: ""; position: absolute; top: 11px; right: 12px; left: 12px; height: 1px; background: var(--adm-line); opacity: 0; transition: opacity .16s ease; }
-.admNavLink { position: relative; display: flex; width: 100%; align-items: center; gap: 12px; height: 38px; padding: 0 13px; border: 0; border-radius: var(--sp-r2); color: var(--adm-muted); font: inherit; font-size: var(--adm-text-sm); font-weight: 500; text-align: left; text-decoration: none; white-space: nowrap; background: transparent; cursor: pointer; transition: background .15s ease, color .15s ease; }
-.admNavIcon { position: relative; display: grid; width: 18px; height: 18px; flex: none; place-items: center; }
-.admNavIcon svg { color: var(--adm-subtle); transition: color .15s ease; }
+.admNavGroupLabel { position: relative; height: 22px; margin: 0; padding: 0 8px 4px; overflow: hidden; color: var(--adm-muted); font-size: var(--adm-text-3xs); font-weight: 600; letter-spacing: .02em; line-height: 18px; }
+.admNavGroupLabel::after { content: ""; position: absolute; top: 9px; right: 8px; left: 8px; height: 1px; background: var(--adm-line); opacity: 0; transition: opacity .16s ease; }
+.admNavLink { position: relative; display: flex; width: 100%; min-width: 0; align-items: center; gap: 9px; height: 30px; padding: 0 8px; overflow: hidden; border: 0; border-radius: var(--sp-r2); color: var(--adm-muted); font: inherit; font-size: var(--adm-text-sm); font-weight: 500; text-align: left; text-decoration: none; white-space: nowrap; background: transparent; cursor: pointer; transition: background var(--sp-fast), color var(--sp-fast); }
+.admNavIcon { position: relative; display: grid; width: 16px; height: 16px; flex: none; place-items: center; }
+.admNavIcon svg { color: var(--adm-muted); transition: color var(--sp-fast); }
 .admNavLink:hover { color: var(--adm-ink); background: var(--adm-hover); }
 .admNavLink:hover .admNavIcon svg { color: var(--adm-ink); }
-.admNavLink[aria-current="page"] { color: var(--adm-accent-ink); font-weight: 600; background: var(--adm-accent-soft); }
-.admNavLink[aria-current="page"] .admNavIcon svg { color: var(--adm-accent); }
+.admNavLink[aria-current="page"] { color: var(--sp-accent-ink); font-weight: 600; background: var(--sp-side-active); }
+.admNavLink[aria-current="page"] .admNavIcon svg { color: var(--sp-accent); }
 .admNavLabel { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.admNavCount { min-width: 22px; height: 20px; padding: 0 6px; border-radius: var(--sp-r1); color: var(--adm-accent-ink); font-size: var(--adm-text-3xs); font-weight: 700; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; background: var(--sp-accent-soft); }
-.admNavDot { position: absolute; top: -3px; right: -4px; width: 8px; height: 8px; border-radius: 50%; background: var(--adm-accent); box-shadow: 0 0 0 2px var(--adm-surface); opacity: 0; transition: opacity .16s ease; }
-.admSidebarFoot { flex: none; padding: 10px; border-top: 1px solid var(--adm-line); }
+.admNavCount { min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--sp-r1); color: var(--sp-surface); font-size: var(--adm-text-3xs); font-weight: 700; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; background: var(--sp-accent); }
+.admNavDot { position: absolute; top: -3px; right: -4px; width: 8px; height: 8px; border-radius: 50%; background: var(--sp-accent); box-shadow: 0 0 0 2px var(--sp-side); opacity: 0; transition: opacity .16s ease; }
+.admSidebarFoot { flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 8px; border-top: 1px solid var(--adm-line); }
 .admRailToggle kbd { margin-left: auto; }
+.admSidebarUser { display: flex; align-items: center; gap: 8px; min-width: 0; margin-top: 2px; padding: 8px 0 2px 4px; border-top: 1px solid var(--adm-line-soft); }
+.admSidebarAvatar { display: inline-flex; flex: none; }
+.admSidebarUserText { display: grid; flex: 1; min-width: 0; line-height: 1.3; }
+.admSidebarUserText strong { overflow: hidden; color: var(--adm-ink); font-size: var(--adm-text-2xs); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.admSidebarUserText small { overflow: hidden; color: var(--adm-muted); font-size: var(--adm-text-3xs); text-overflow: ellipsis; white-space: nowrap; }
+.admSignOutBtn { display: grid; width: 28px; height: 28px; flex: none; place-items: center; padding: 0; border: 0; border-radius: var(--sp-r2); color: var(--adm-muted); background: transparent; cursor: pointer; transition: background var(--sp-fast), color var(--sp-fast); }
+.admSignOutBtn:hover { color: var(--adm-ink); background: var(--adm-hover); }
+.admSignOutBtn svg { width: 16px; height: 16px; }
 .admRailTip { position: fixed; z-index: 70; left: 72px; padding: 6px 10px; border-radius: var(--sp-r3); color: var(--sp-surface); font-size: var(--adm-text-xs); font-weight: 600; white-space: pre; background: var(--sp-ink); box-shadow: var(--adm-shadow-lg); transform: translateY(-50%); pointer-events: none; animation: adm-fade .12s ease; }
 
 @media (min-width: 901px) {
   .admShell[data-rail="collapsed"] .admFade { opacity: 0; pointer-events: none; }
   .admShell[data-rail="collapsed"] .admNavGroupLabel::after { opacity: 1; }
   .admShell[data-rail="collapsed"] .admNavDot { opacity: 1; }
+  .admShell[data-rail="collapsed"] .admNavLink { padding: 0 16px; }
+  .admShell[data-rail="collapsed"] .admRailToggle kbd { display: none; }
+  .admShell[data-rail="collapsed"] .admSidebarUser { flex-direction: column; gap: 6px; padding: 8px 0 2px; }
+  .admShell[data-rail="collapsed"] .admSidebarUserText { display: none; }
 }
 
 /* ---------- Top bar ---------- */
 .admBody { display: flex; min-width: 0; flex-direction: column; }
-.admTopbar { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 12px; height: 60px; padding: 0 28px; border-bottom: 1px solid var(--adm-line); background: color-mix(in srgb, var(--sp-surface) 92%, transparent); backdrop-filter: saturate(180%) blur(8px); -webkit-backdrop-filter: saturate(180%) blur(8px); }
+.admTopbar { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 24px; border-bottom: 1px solid var(--adm-line); background: color-mix(in srgb, var(--sp-surface) 92%, transparent); backdrop-filter: saturate(180%) blur(8px); -webkit-backdrop-filter: saturate(180%) blur(8px); }
 .admMenuToggle { display: none !important; }
 .admCrumbs { flex: 1; min-width: 0; }
-.admCrumbs ol { display: flex; align-items: center; gap: 6px; margin: 0; padding: 0; overflow: hidden; list-style: none; white-space: nowrap; }
-.admCrumbs li { display: inline-flex; align-items: center; gap: 6px; color: var(--adm-subtle); font-size: var(--adm-text-xs); }
-.admCrumbs li svg { width: 14px; height: 14px; color: var(--adm-faint); }
-.admCrumbs a { color: var(--adm-subtle); text-decoration: none; }
-.admCrumbs a:hover { color: var(--adm-ink); }
-.admCrumbs [aria-current="page"] { color: var(--adm-ink); font-weight: 600; }
+.admCrumbs ol { display: flex; align-items: center; gap: 2px; margin: 0; padding: 0; overflow: hidden; list-style: none; white-space: nowrap; }
+.admCrumbs li { display: inline-flex; min-width: 0; align-items: center; gap: 2px; color: var(--adm-subtle); font-size: var(--adm-text-xs); }
+.admCrumbs li svg { width: 12px; height: 12px; flex: none; color: var(--adm-faint); }
+.admCrumbs a { padding: 3px 5px; border-radius: var(--sp-r1); color: var(--adm-subtle); text-decoration: none; transition: background var(--sp-fast), color var(--sp-fast); }
+.admCrumbs a:hover { color: var(--adm-ink); background: var(--adm-hover); }
+.admCrumbs [aria-current="page"] { overflow: hidden; padding: 3px 5px; color: var(--adm-ink); font-weight: 600; text-overflow: ellipsis; }
 .admTopbarActions { display: flex; align-items: center; gap: 8px; }
 .admViewSite svg { width: 14px; height: 14px; }
-.admAccount { position: relative; }
-.admAccountButton { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px 0 4px; border: 1px solid transparent; border-radius: var(--sp-r2); color: var(--adm-ink); font: inherit; font-size: var(--adm-text-xs); font-weight: 600; background: transparent; cursor: pointer; }
-.admAccountButton:hover { border-color: var(--adm-line); background: var(--adm-surface); }
-.admAccountPanel { position: absolute; z-index: 60; top: calc(100% + 8px); right: 0; width: 260px; padding: 6px; border: 1px solid var(--adm-line); border-radius: var(--sp-r3); background: var(--adm-surface); box-shadow: var(--adm-shadow-lg); }
-.admAccountHead { display: grid; gap: 2px; padding: 10px 10px 8px; }
-.admAccountHead strong { color: var(--adm-ink); font-size: var(--adm-text-sm); }
-.admAccountHead span { overflow: hidden; color: var(--adm-subtle); font-size: var(--adm-text-xs); text-overflow: ellipsis; }
-.admAccountRoles { display: flex; gap: 6px; margin: 0 10px 8px; color: var(--adm-muted); font-size: var(--adm-text-2xs); }
-.admAccountRoles span:first-child { padding: 1px 8px; border-radius: var(--sp-r1); color: var(--adm-accent-ink); font-weight: 600; background: var(--adm-accent-soft); }
-.admAccountItem { display: flex; width: 100%; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border: 0; border-top: 1px solid var(--adm-line-soft); border-radius: 0 0 var(--sp-r2) var(--sp-r2); color: var(--adm-text); font: inherit; font-size: var(--adm-text-xs); font-weight: 500; text-align: left; background: transparent; cursor: pointer; }
-.admAccountItem:hover { background: var(--adm-hover); }
 
 /* ---------- Page ---------- */
-.admMain { width: 100%; max-width: 1320px; margin: 0 auto; padding: 28px 28px 64px; outline: none; }
-.admPageHeader { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 24px; margin-bottom: 20px; }
+.admMain { width: 100%; min-width: 0; padding: 20px 24px 64px; outline: none; }
+.admPageHeader { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 24px; margin-bottom: 16px; }
 .admPageHeading { min-width: 0; max-width: 720px; }
-.admPageHeader h1 { margin: 0; color: var(--adm-ink); font-size: var(--adm-text-3xl); font-weight: 700; line-height: 1.25; letter-spacing: -.03em; }
-.admPageLead { margin: 4px 0 0; color: var(--adm-muted); font-size: var(--adm-text-sm); }
+.admPageHeader h1 { margin: 0; color: var(--adm-ink); font-size: var(--adm-text-2xl); font-weight: 600; line-height: 1.3; letter-spacing: -.015em; }
+.admPageLead { margin: 2px 0 0; color: var(--adm-muted); font-size: var(--adm-text-sm); }
 .admPageMeta { margin-top: 8px; }
 .admPageActions { display: flex; gap: 8px; }
 
@@ -433,14 +433,15 @@
 }
 @media (max-width: 900px) {
   .admShell { grid-template-columns: minmax(0, 1fr); }
-  .admSidebar { position: fixed; top: 0; bottom: 0; left: 0; width: min(280px, 85vw); box-shadow: var(--adm-shadow-lg); transform: translateX(-105%); transition: transform .22s cubic-bezier(.16, 1, .3, 1); }
-  .admSidebar[data-open="true"] { transform: none; }
-  .admScrim { position: fixed; z-index: 35; inset: 0; display: block; border: 0; background: color-mix(in srgb, var(--sp-ink) 35%, transparent); }
+  /* The sidebar becomes a drawer under the 52px top bar; hidden when closed so it leaves the tab order. */
+  .admSidebar { position: fixed; top: 52px; bottom: 0; left: 0; width: min(300px, 86vw); height: auto; box-shadow: var(--sp-e3); transform: translateX(-102%); visibility: hidden; transition: transform var(--sp-move), visibility 0s linear .18s; }
+  .admSidebar[data-open="true"] { transform: none; visibility: visible; transition: transform var(--sp-move); }
+  .admScrim { position: fixed; z-index: 35; inset: 52px 0 0; display: block; border: 0; background: color-mix(in srgb, var(--sp-ink) 32%, transparent); }
   .admMenuToggle { display: inline-grid !important; }
-  .admSidebarFoot { display: none; }
+  .admRailToggle { display: none; }
+  .admSidebarUser { margin-top: 0; padding-top: 2px; border-top: 0; }
   .admTopbar { padding: 0 16px; }
   .admViewSite { display: none !important; }
-  .admAccountName { display: none; }
 }
 @media (min-width: 901px) { .admScrim { display: none; } }
 @media (max-width: 720px) {
@@ -640,7 +641,7 @@
 .admShell kbd { display: inline-grid; min-width: 20px; height: 20px; place-items: center; padding: 0 5px; border: 1px solid var(--adm-line-strong); border-bottom-width: 2px; border-radius: var(--sp-r1); color: var(--adm-muted); font: 600 var(--adm-text-3xs)/1 var(--adm-font-stack); background: var(--adm-surface-alt); }
 .admBtnDanger kbd { border-color: color-mix(in srgb, var(--sp-surface) 35%, transparent); color: var(--sp-surface); background: color-mix(in srgb, var(--sp-surface) 12%, transparent); }
 .admTriage { display: grid; grid-template-columns: minmax(300px, 400px) minmax(0, 1fr); gap: 16px; align-items: start; }
-.admTriageList { position: sticky; top: 76px; display: flex; max-height: calc(100dvh - 96px); flex-direction: column; overflow: hidden; }
+.admTriageList { position: sticky; top: 68px; display: flex; max-height: calc(100dvh - 88px); flex-direction: column; overflow: hidden; }
 .admTriageList .admPanelHeader { flex: none; }
 .admTriageItems { flex: 1; margin: 0; padding: 6px; overflow-y: auto; list-style: none; }
 .admTriageItem { display: grid; width: 100%; gap: 4px; padding: 10px 12px; border: 1px solid transparent; border-radius: var(--sp-r2); color: inherit; font: inherit; text-align: left; background: transparent; cursor: pointer; transition: background .12s ease, border-color .12s ease; }
@@ -711,7 +712,7 @@
 .admBoardCardOwner { display: flex; align-items: center; gap: 6px; padding-top: 2px; color: var(--adm-muted); font-size: var(--adm-text-2xs); font-weight: 500; }
 
 /* ---------- Audit: day groups ---------- */
-.admTable .admGroupRow th { position: sticky; top: 60px; z-index: 1; height: 34px; padding: 0 16px; border-bottom: 1px solid var(--adm-line); color: var(--adm-ink); font-size: var(--adm-text-xs); font-weight: 700; text-align: left; background: var(--sp-sunken); }
+.admTable .admGroupRow th { position: sticky; top: 52px; z-index: 1; height: 34px; padding: 0 16px; border-bottom: 1px solid var(--adm-line); color: var(--adm-ink); font-size: var(--adm-text-xs); font-weight: 700; text-align: left; background: var(--sp-sunken); }
 .admTable .admGroupRow:hover { background: transparent; }
 @media (max-width: 720px) {
   .admTable .admGroupRow { padding: 8px 16px; background: var(--sp-sunken); }

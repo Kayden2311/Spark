@@ -68,6 +68,7 @@ beforeEach(() => {
   auth.isAuthenticated = true;
   auth.isLoading = false;
   auth.platformRoles = ["content_moderator"];
+  auth.logout.mockClear();
   navigation.pathname = "/admin";
   navigation.search = new URLSearchParams();
   router.replace.mockClear();
@@ -100,6 +101,21 @@ describe("admin console shell", () => {
     expect(within(nav).getAllByRole("link").map((link) => link.textContent)).toEqual(["Overview", expect.stringMatching(/^Reports/)]);
     expect(await within(nav).findByRole("link", { name: /Reports.*2 need attention/u })).toBeInTheDocument();
     expect(within(nav).getByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("shows who is signed in at the bottom of the sidebar", async () => {
+    auth.platformRoles = ["campaign_moderator", "content_moderator", "community_moderator", "platform_admin", "super_admin"];
+    mockApi({ "GET /api/v1/admin/overview": json(overview) });
+    const { container } = render(<AdminLayout><p>Content</p></AdminLayout>);
+    const sidebar = container.querySelector("#admin-navigation") as HTMLElement;
+    expect(sidebar).not.toBeNull();
+    expect(within(sidebar).getByText("Casey Staff")).toBeInTheDocument();
+    expect(within(sidebar).getByText(/Super admin/u)).toBeInTheDocument();
+    expect(within(sidebar).getByText("+4")).toBeInTheDocument();
+    const signOut = within(sidebar).getByRole("button", { name: "Sign out" });
+    await userEvent.click(signOut);
+    expect(auth.logout).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: /^Account:/u })).not.toBeInTheDocument();
   });
 });
 

@@ -141,11 +141,11 @@ it("has no decorative gradient or glow", () => {
 
 **Files:** modify `src/app/admin/layout.tsx`, `src/app/admin/admin.css` (sidebar, top bar, page, responsive); test `tests/admin-console.test.tsx`.
 
-- [ ] **Step 1: Write the failing test** in `tests/admin-console.test.tsx`, next to the sidebar test, rendering the layout the way that test does: "shows who is signed in at the bottom of the sidebar". Inside the element with id `admin-navigation` it finds the person's name, their first role in `ROLE_ORDER` (for example "Super admin", followed by "+4" when they hold five) and a button named "Sign out"; clicking it calls `logout` once; no button's name starts with "Account:".
-- [ ] **Step 2: Run it;** it fails.
-- [ ] **Step 3: Replace `AccountMenu` with `SidebarUser`** in `layout.tsx`: `Avatar` in size `sm`, name, role line with the email as its `title`, and an icon button with `aria-label="Sign out"` that calls `logout`. It stands in `.admSidebarFoot` below the collapse button. When the sidebar is collapsed, the avatar and the button stand under each other and use the existing tooltip.
-- [ ] **Step 4: Remove `SignalParticles` and `.admGlow`** from the layout, and their rules.
-- [ ] **Step 5: Take the measurements of the member shell** from `app.css`:
+- [x] **Step 1: Write the failing test** in `tests/admin-console.test.tsx`, next to the sidebar test, rendering the layout the way that test does: "shows who is signed in at the bottom of the sidebar". Inside the element with id `admin-navigation` it finds the person's name, their first role in `ROLE_ORDER` (for example "Super admin", followed by "+4" when they hold five) and a button named "Sign out"; clicking it calls `logout` once; no button's name starts with "Account:".
+- [x] **Step 2: Run it;** it fails.
+- [x] **Step 3: Replace `AccountMenu` with `SidebarUser`** in `layout.tsx`: `Avatar` in size `sm`, name, role line with the email as its `title`, and an icon button with `aria-label="Sign out"` that calls `logout`. It stands in `.admSidebarFoot` below the collapse button. When the sidebar is collapsed, the avatar and the button stand under each other and use the existing tooltip.
+- [x] **Step 4: Remove `SignalParticles` and `.admGlow`** from the layout, and their rules.
+- [x] **Step 5: Take the measurements of the member shell** from `app.css`:
 
 | Part | Like | Values |
 | --- | --- | --- |
@@ -161,9 +161,9 @@ it("has no decorative gradient or glow", () => {
 | `.admPageHeader h1`, `.admPageLead` | `.spPageHeader h1`, `.spPageLead` | 20 px, 600, `-.015em`; 13 px |
 
   In the collapsed state the icons must stay centred on the 64 px rail: with 8 px nav padding and 16 px icons, the link's own padding is 16 px there.
-- [ ] **Step 6: Phones:** the drawer starts under the 52 px top bar, as `.sidebar` does; the person and "Sign out" stay visible in it, only the collapse button is hidden.
-- [ ] **Step 7: Verify** as in Task 1, then in the browser: collapse with the button and with `[`, tooltips, Escape, phone drawer, keyboard only.
-- [ ] **Step 8: Commit** `feat(admin): give the console the member app's shell`.
+- [x] **Step 6: Phones:** the drawer starts under the 52 px top bar, as `.sidebar` does; the person and "Sign out" stay visible in it, only the collapse button is hidden.
+- [x] **Step 7: Verify** as in Task 1, then in the browser: collapse with the button and with `[`, tooltips, Escape, phone drawer, keyboard only.
+- [x] **Step 8: Commit** `feat(admin): give the console the member app's shell`.
 - [ ] **Step 9: Stop.** Show the person `/admin` and `/w/northstar-labs` side by side at 1440 px and wait for their yes before Task 3.
 
 ### Task 3: Shared pieces
