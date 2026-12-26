@@ -6,13 +6,13 @@ export type Tone = "neutral" | "blue" | "green" | "amber" | "red" | "violet" | "
 
 /** The dot colour of each tone. Mirrors `--tone-dot` in admin.css `.admTone-*` (a test keeps them equal). */
 export const TONE_DOT: Record<Tone, string> = {
-  neutral: "#94a3b8",
-  blue: "#2563eb",
-  green: "#10b981",
-  amber: "#f59e0b",
-  red: "#ef4444",
-  violet: "#8b5cf6",
-  navy: "#0f2a4f",
+  neutral: "#5c6474",
+  blue: "#1f6fe5",
+  green: "#0e7c3a",
+  amber: "#b45d00",
+  red: "#c8303a",
+  violet: "#6250d6",
+  navy: "#1c1d29",
 };
 
 export const ROLE_LABELS: Record<PlatformRole, string> = {

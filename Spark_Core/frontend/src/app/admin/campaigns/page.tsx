@@ -10,7 +10,7 @@ import { BoardIcon, ClockIcon, ListIcon, MegaphoneIcon, ShieldIcon } from "../_c
 import { Avatar, Badge, Card, CheckboxFacet, EmptyState, ErrorBanner, FilterTabs, KeyValue, KpiCards, LoadMore, NoAccess, PageHeader, Panel, Segmented, SkeletonRows, Tag } from "../_components/ui";
 import { adminApi, reloadIfStale } from "../_lib/api";
 import { canAccess } from "../_lib/access";
-import { REVIEW_STATUS, formatCount, formatDate, formatDateTime, formatPercent, formatRelative, humanize } from "../_lib/format";
+import { REVIEW_STATUS, TONE_DOT, formatCount, formatDate, formatDateTime, formatPercent, formatRelative, humanize } from "../_lib/format";
 import { VIZ } from "../_lib/palette";
 import type { Campaign, ReviewStatus } from "../_lib/types";
 import { usePagedList } from "../_lib/use-paged-list";
@@ -200,7 +200,7 @@ function CampaignReview() {
                       <span className="admNowrap">{formatDate(campaign.requestedStartAt)}</span>
                       {campaign.reviewStatus === "pending" && (
                         <span className="admInline">
-                          <InlineBar color={waiting >= 3 ? "#ef4444" : waiting >= 1 ? "#f59e0b" : "#94a3b8"} ratio={waiting / 7} title={waiting === 0 ? "Submitted today" : `Waiting ${waiting} ${waiting === 1 ? "day" : "days"}`} />
+                          <InlineBar color={waiting >= 3 ? TONE_DOT.red : waiting >= 1 ? TONE_DOT.amber : TONE_DOT.neutral} ratio={waiting / 7} title={waiting === 0 ? "Submitted today" : `Waiting ${waiting} ${waiting === 1 ? "day" : "days"}`} />
                           <span className="admCellSub">{waiting === 0 ? "today" : `${waiting}d waiting`}</span>
                         </span>
                       )}

@@ -4,7 +4,7 @@ import "./admin.css";
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { useEmailGate } from "../_lib/email-gate";
 import { useAuth } from "../auth-context";
@@ -13,11 +13,9 @@ import { AuditIcon, BillingIcon, ChartIcon, ChevronIcon, CloseIcon, CommunityIco
 import { Avatar } from "./_components/ui";
 import { SESSION_EXPIRED_EVENT } from "./_lib/api";
 import { isStaff, sectionForPath, visibleSections, type SectionId } from "./_lib/access";
-import { adminFont } from "./_lib/font";
 import { ROLE_LABELS } from "./_lib/format";
 import type { Overview, PlatformRole } from "./_lib/types";
 import { SparkLogo as SparkMark } from "../brand/spark-logo";
-import { SignalParticles } from "../signal-particles";
 
 const SECTION_ICONS: Record<SectionId, ReactNode> = {
   overview: <OverviewIcon />,
@@ -155,51 +153,45 @@ function Sidebar({ open, collapsed, onNavigate, onToggle }: { open: boolean; col
           <span className="admNavLabel admFade">{collapsed ? "Expand sidebar" : "Collapse sidebar"}</span>
           <kbd aria-hidden="true" className="admFade">[</kbd>
         </button>
+        <SidebarUser tipProps={tipProps} />
       </div>
       {collapsed && tip && <div aria-hidden="true" className="admRailTip" style={{ top: tip.top }}>{tip.text}</div>}
     </aside>
   );
 }
 
-function AccountMenu() {
+type TipProps = (text: string) => {
+  onBlur: () => void;
+  onFocus: (event: { currentTarget: HTMLElement }) => void;
+  onMouseEnter: (event: { currentTarget: HTMLElement }) => void;
+  onMouseLeave: () => void;
+};
+
+function SidebarUser({ tipProps }: { tipProps: TipProps }) {
   const { user, logout } = useAuth();
   const { roles } = useAdmin();
-  const [open, setOpen] = useState(false);
-  const wrap = useRef<HTMLDivElement>(null);
   const primaryRole = ROLE_ORDER.find((role) => roles.includes(role));
   const name = user?.displayName ?? "Staff member";
-
-  useEffect(() => {
-    if (!open) return;
-    const onPointer = (event: MouseEvent) => { if (!wrap.current?.contains(event.target as Node)) setOpen(false); };
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); };
-    document.addEventListener("mousedown", onPointer);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onPointer);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-
+  const roleLabel = primaryRole ? ROLE_LABELS[primaryRole] : "Staff";
+  const extra = roles.length > 1 ? ` +${roles.length - 1}` : "";
   return (
-    <div className="admAccount" ref={wrap}>
-      <button aria-expanded={open} aria-haspopup="true" aria-label={`Account: ${name}`} className="admAccountButton" onClick={() => setOpen((value) => !value)} type="button">
+    <div className="admSidebarUser">
+      <span className="admSidebarAvatar" {...tipProps(`${name}\n${roleLabel}${extra}`)}>
         <Avatar name={name} size="sm" />
-        <span className="admAccountName">{name}</span>
+      </span>
+      <div className="admSidebarUserText admFade">
+        <strong>{name}</strong>
+        <small title={user?.email ?? undefined}>{roleLabel}{roles.length > 1 && <> <span className="admRoleMore">+{roles.length - 1}</span></>}</small>
+      </div>
+      <button
+        aria-label="Sign out"
+        className="admSignOutBtn"
+        onClick={() => void logout()}
+        type="button"
+        {...tipProps("Sign out")}
+      >
+        <LogoutIcon />
       </button>
-      {open && (
-        <div className="admAccountPanel">
-          <div className="admAccountHead">
-            <strong>{name}</strong>
-            {user?.email && <span>{user.email}</span>}
-          </div>
-          <div className="admAccountRoles">
-            <span>{primaryRole ? ROLE_LABELS[primaryRole] : "Staff"}</span>
-            {roles.length > 1 && <span>+{roles.length - 1} more {roles.length === 2 ? "role" : "roles"}</span>}
-          </div>
-          <button className="admAccountItem" onClick={() => void logout()} type="button"><LogoutIcon /> Sign out</button>
-        </div>
-      )}
     </div>
   );
 }
@@ -232,9 +224,7 @@ function Shell({ children }: { children: ReactNode }) {
   }, [menuOpen]);
 
   return (
-    <div className={`admShell ${adminFont.variable}`} data-rail={collapsed ? "collapsed" : "expanded"}>
-      <SignalParticles className="admBackdrop" />
-      <div aria-hidden="true" className="admGlow" />
+    <div className="admShell" data-rail={collapsed ? "collapsed" : "expanded"}>
       <a className="admSkip" href="#admin-main">Skip to content</a>
       <Sidebar collapsed={collapsed} onNavigate={() => setMenuOpen(false)} onToggle={toggleRail} open={menuOpen} />
       {menuOpen && <button aria-label="Close navigation" className="admScrim" onClick={() => setMenuOpen(false)} type="button" />}
@@ -258,7 +248,6 @@ function Shell({ children }: { children: ReactNode }) {
           </nav>
           <div className="admTopbarActions">
             <Link className="admBtn admBtnGhost admBtnSm admViewSite" href="/">View site <ExternalIcon /></Link>
-            <AccountMenu />
           </div>
         </header>
         <main className="admMain" id="admin-main" tabIndex={-1}>{children}</main>
@@ -269,7 +258,7 @@ function Shell({ children }: { children: ReactNode }) {
 
 function CenteredMessage({ title, children }: { title: string; children?: ReactNode }) {
   return (
-    <div className={`admCentered ${adminFont.variable}`}>
+    <div className="admCentered">
       <div className="admCenteredCard" role="status">
         <SparkMark />
         <h1>{title}</h1>

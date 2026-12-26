@@ -18,6 +18,7 @@ import { useQueryState, useQueryUpdater } from "../_lib/use-query-state";
 
 const ACTIONS = Object.keys(AUDIT_ACTIONS) as AuditAction[];
 const TARGETS = ["report", "community", "user", "campaign"] as const;
+const targetsLabel = (type: string) => (type === "community" ? "Communities" : `${humanize(type)}s`);
 type TargetFilter = "any" | (typeof TARGETS)[number];
 const DATE = /^\d{4}-\d{2}-\d{2}$/u;
 
@@ -106,7 +107,7 @@ function AuditLog() {
           </Card>
           <Card subtitle={`Across the ${list.items.length} entries loaded below`} title="Actions by target">
             <div className="admCardInset">
-              <BarList color={VIZ.violet} items={byTarget.map((item) => ({ key: item.key, label: item.key === "community" ? "Communities" : `${humanize(item.key)}s`, value: item.value }))} />
+              <BarList color={VIZ.violet} items={byTarget.map((item) => ({ key: item.key, label: targetsLabel(item.key), value: item.value }))} />
             </div>
           </Card>
         </div>
@@ -130,7 +131,7 @@ function AuditLog() {
               <span className="admSrOnly">Target</span>
               <select onChange={(event) => setTarget(event.target.value as TargetFilter)} value={target}>
                 <option value="any">All targets</option>
-                {TARGETS.map((value) => <option key={value} value={value}>{humanize(value)}s</option>)}
+                {TARGETS.map((value) => <option key={value} value={value}>{targetsLabel(value)}</option>)}
               </select>
             </label>
             <label className="admDate">

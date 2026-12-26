@@ -2,6 +2,8 @@
 
 Status: approved direction (palette B mockup, 2026-11-05). This document is the brief a builder plans from.
 
+Since 2026-12-26 the admin console follows these rules too.
+
 ## Why
 
 The signed-in member app (workspace, projects, schedule, notifications, settings, onboarding, invitations) looks

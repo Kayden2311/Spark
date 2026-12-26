@@ -8,14 +8,14 @@ import { BarList, ChartCard, ChartLegend, Gauge, TrendChart } from "../_componen
 import { ClockIcon, CpuIcon, DatabaseIcon, LayersIcon, PulseIcon } from "../_components/icons";
 import { TrendCards, type TrendCardItem } from "../_components/trend-cards";
 import { Badge, Card, MetricTile, Segmented, SkeletonRows } from "../_components/ui";
-import { formatCount, formatDuration, formatPercent, formatRelative, type Tone } from "../_lib/format";
+import { TONE_DOT, formatCount, formatDuration, formatPercent, formatRelative, type Tone } from "../_lib/format";
 import { VIZ } from "../_lib/palette";
 import type { HealthCheck, SystemHealth } from "../_lib/types";
 import { useAdminData } from "../_lib/use-admin-data";
 import { useQueryState } from "../_lib/use-query-state";
 
 /** Status colors, matched to the `.admTone-*` badge tones so a gauge and its badge always agree. */
-const STATUS_HEX = { green: "#10b981", amber: "#f59e0b", red: "#ef4444", blue: "#2563eb" } as const;
+const STATUS_HEX = { green: TONE_DOT.green, amber: TONE_DOT.amber, red: TONE_DOT.red, blue: TONE_DOT.blue } as const;
 
 const REFRESH_MS = 30_000;
 /** A check that has not answered by now is treated as failed: a hung API is an outage too. */

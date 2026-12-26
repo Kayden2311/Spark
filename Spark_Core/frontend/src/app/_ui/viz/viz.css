@@ -1,38 +1,38 @@
 /* Shared data-visualization styles (charts, legends, tooltips, ranked bars, heatmaps, gauges).
    Used by the admin console and member workspace pages. Fonts are inherited from the surrounding page;
-   token values match the admin console's so both surfaces render charts identically. */
+   tokens alias the member app's (--sp-*) so both surfaces render charts identically. */
 
 :root {
-  --viz-ink: #17233d;
-  --viz-text: #1e293b;
-  --viz-muted: #53627a;
-  --viz-subtle: #64748b;
-  --viz-faint: #94a3b8;
-  --viz-line: #dce5f1;
-  --viz-line-soft: #edf2f8;
-  --viz-line-strong: #cbd5e1;
-  --viz-surface: #ffffff;
-  --viz-surface-alt: #f8fafc;
-  --viz-hover: #f3f6fb;
-  --viz-blue: #2563eb;
-  --viz-blue-dark: #174bb8;
-  --viz-blue-soft: #eef4ff;
-  --viz-ring: 0 0 0 2px #ffffff, 0 0 0 4px rgba(37, 99, 235, .55);
-  --viz-radius: 12px;
-  --viz-radius-sm: 8px;
-  --viz-shadow-xs: 0 1px 2px rgba(23, 35, 61, .04), 0 6px 16px -10px rgba(37, 99, 235, .14);
-  --viz-shadow-md: 0 2px 4px -2px rgba(23, 35, 61, .06), 0 14px 30px -16px rgba(37, 99, 235, .26);
-  --viz-shadow-lg: 0 24px 50px -22px rgba(7, 20, 37, .45);
-  --viz-text-3xs: 11px;
-  --viz-text-2xs: 12px;
-  --viz-text-xs: 13px;
-  --viz-text-sm: 14px;
-  --viz-text-md: 15px;
-  --viz-text-lg: 16px;
-  --viz-text-xl: 18px;
-  --viz-text-2xl: 20px;
-  --viz-text-3xl: 22px;
-  --viz-text-4xl: 26px;
+  --viz-ink: var(--sp-ink);
+  --viz-text: var(--sp-text);
+  --viz-muted: var(--sp-muted);
+  --viz-subtle: var(--sp-muted);
+  --viz-faint: var(--sp-faint);
+  --viz-line: var(--sp-line);
+  --viz-line-soft: var(--sp-line-soft);
+  --viz-line-strong: var(--sp-line-strong);
+  --viz-surface: var(--sp-surface);
+  --viz-surface-alt: var(--sp-canvas);
+  --viz-hover: var(--sp-hover);
+  --viz-blue: var(--sp-accent);
+  --viz-blue-dark: var(--sp-accent-ink);
+  --viz-blue-soft: var(--sp-accent-soft);
+  --viz-ring: var(--sp-ring);
+  --viz-radius: var(--sp-r2);
+  --viz-radius-sm: var(--sp-r2);
+  --viz-shadow-xs: var(--sp-e1);
+  --viz-shadow-md: var(--sp-e2);
+  --viz-shadow-lg: var(--sp-e3);
+  --viz-text-3xs: var(--sp-t11);
+  --viz-text-2xs: var(--sp-t12);
+  --viz-text-xs: var(--sp-t13);
+  --viz-text-sm: var(--sp-t13);
+  --viz-text-md: var(--sp-t14);
+  --viz-text-lg: var(--sp-t16);
+  --viz-text-xl: var(--sp-t16);
+  --viz-text-2xl: var(--sp-t20);
+  --viz-text-3xl: var(--sp-t20);
+  --viz-text-4xl: var(--sp-t24);
 }
 
 /* ---------- Generic helpers used by the chart components ---------- */

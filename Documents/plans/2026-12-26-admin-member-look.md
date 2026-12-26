@@ -56,7 +56,7 @@ Seen on 2026-12-26 at 1440 px, with `/w/northstar-labs` next to `/admin`:
 
 **Produces:** the names `--adm-accent`, `--adm-accent-hover`, `--adm-accent-ink`, `--adm-accent-soft` (they replace `--adm-blue*`), and `TONE_DOT` with the values below.
 
-- [ ] **Step 1: Write the failing test** `tests/admin-style.test.ts`:
+- [x] **Step 1: Write the failing test** `tests/admin-style.test.ts`:
 
 ```ts
 import { readFileSync } from "node:fs";
@@ -94,8 +94,8 @@ it("has no decorative gradient or glow", () => {
 });
 ```
 
-- [ ] **Step 2: Run it.** `pnpm --filter @spark/frontend exec vitest run tests/admin-style.test.ts` fails in all four tests.
-- [ ] **Step 3: Replace the token block** in `admin.css`:
+- [x] **Step 2: Run it.** `pnpm --filter @spark/frontend exec vitest run tests/admin-style.test.ts` fails in all four tests.
+- [x] **Step 3: Replace the token block** in `admin.css`:
 
 | Admin token | Value |
 | --- | --- |
@@ -117,8 +117,8 @@ it("has no decorative gradient or glow", () => {
 | Remove | `--adm-blue*`, `--adm-navy`, `--adm-glow*`, `--adm-shadow-lift`, `--adm-radius*`, every `--adm-rail*` |
 
   Where `--adm-blue-dark` coloured text, use `--adm-accent-ink`; on the hover of the primary button, use `--adm-accent-hover`.
-- [ ] **Step 4: Replace the colours written out in the rules:** greys such as `#eef1f5`, `#f1f4f9`, `#f3f6fb` become `var(--sp-sunken)`; pale reds become `var(--sp-danger-soft)` and dark reds `var(--sp-danger)`; ambers become `var(--sp-review)` and `var(--sp-review-soft)`; blue borders become `var(--sp-line-strong)`; `#fff` becomes `var(--sp-surface)`; the dark toast becomes `var(--sp-ink)`; a transparent colour becomes `color-mix(in srgb, var(--sp-ink) 32%, transparent)` with the member token it stands for. Blue focus shadows on fields become `var(--sp-ring)`. The avatar becomes flat: `--sp-accent-soft` with `--sp-accent-ink` letters, like `.appShell .avatar`; the large community mark becomes flat `--sp-ink`.
-- [ ] **Step 5: Set the tones** in `admin.css` (one rule per line, as now) and the same dots in `TONE_DOT` in `format.ts`:
+- [x] **Step 4: Replace the colours written out in the rules:** greys such as `#eef1f5`, `#f1f4f9`, `#f3f6fb` become `var(--sp-sunken)`; pale reds become `var(--sp-danger-soft)` and dark reds `var(--sp-danger)`; ambers become `var(--sp-review)` and `var(--sp-review-soft)`; blue borders become `var(--sp-line-strong)`; `#fff` becomes `var(--sp-surface)`; the dark toast becomes `var(--sp-ink)`; a transparent colour becomes `color-mix(in srgb, var(--sp-ink) 32%, transparent)` with the member token it stands for. Blue focus shadows on fields become `var(--sp-ring)`. The avatar becomes flat: `--sp-accent-soft` with `--sp-accent-ink` letters, like `.appShell .avatar`; the large community mark becomes flat `--sp-ink`.
+- [x] **Step 5: Set the tones** in `admin.css` (one rule per line, as now) and the same dots in `TONE_DOT` in `format.ts`:
 
 | Tone | fg | bg | dot |
 | --- | --- | --- | --- |
@@ -131,21 +131,21 @@ it("has no decorative gradient or glow", () => {
 | navy | `#1c1d29` | `#f0f0f5` | `#1c1d29` |
 
   Update the six hex values in "draws each Health mix slice in its table badge's dot colour" (`tests/admin-communities.test.tsx`) to these dots. That test stays otherwise as it is.
-- [ ] **Step 6: Replace the hex colours in the five TSX files** (`STATUS_HEX`, `STATUS_AMBER` and the `InlineBar` colours) with `TONE_DOT.red`, `.amber`, `.green`, `.blue` or `.neutral`. Afterwards `git grep -nE "#[0-9a-fA-F]{6}" src/app/admin -- "*.tsx"` finds nothing.
-- [ ] **Step 7: Alias the `--viz-*` tokens** of colour, line, ring, radius (`--viz-radius` and `--viz-radius-sm` are both `var(--sp-r2)`) and shadow in `viz.css` in the same way. Leave everything below the token block.
-- [ ] **Step 8: Remove the second copy of the font:** delete `_lib/font.ts` and its two uses in `layout.tsx`. The root layout already loads the same typeface as `--sp-font`.
-- [ ] **Step 9: Verify.** `tests/admin-style.test.ts` passes, then `pnpm --filter @spark/frontend lint`, `typecheck` and `test`. Look at `/admin` and at `/w/northstar-labs/insights`.
-- [ ] **Step 10: Commit** `feat(admin): take colours, type and shape from the member app`.
+- [x] **Step 6: Replace the hex colours in the five TSX files** (`STATUS_HEX`, `STATUS_AMBER` and the `InlineBar` colours) with `TONE_DOT.red`, `.amber`, `.green`, `.blue` or `.neutral`. Afterwards `git grep -nE "#[0-9a-fA-F]{6}" src/app/admin -- "*.tsx"` finds nothing.
+- [x] **Step 7: Alias the `--viz-*` tokens** of colour, line, ring, radius (`--viz-radius` and `--viz-radius-sm` are both `var(--sp-r2)`) and shadow in `viz.css` in the same way. Leave everything below the token block.
+- [x] **Step 8: Remove the second copy of the font:** delete `_lib/font.ts` and its two uses in `layout.tsx`. The root layout already loads the same typeface as `--sp-font`.
+- [x] **Step 9: Verify.** `tests/admin-style.test.ts` passes, then `pnpm --filter @spark/frontend lint`, `typecheck` and `test`. Look at `/admin` and at `/w/northstar-labs/insights`.
+- [x] **Step 10: Commit** `feat(admin): take colours, type and shape from the member app`.
 
 ### Task 2: The shell
 
 **Files:** modify `src/app/admin/layout.tsx`, `src/app/admin/admin.css` (sidebar, top bar, page, responsive); test `tests/admin-console.test.tsx`.
 
-- [ ] **Step 1: Write the failing test** in `tests/admin-console.test.tsx`, next to the sidebar test, rendering the layout the way that test does: "shows who is signed in at the bottom of the sidebar". Inside the element with id `admin-navigation` it finds the person's name, their first role in `ROLE_ORDER` (for example "Super admin", followed by "+4" when they hold five) and a button named "Sign out"; clicking it calls `logout` once; no button's name starts with "Account:".
-- [ ] **Step 2: Run it;** it fails.
-- [ ] **Step 3: Replace `AccountMenu` with `SidebarUser`** in `layout.tsx`: `Avatar` in size `sm`, name, role line with the email as its `title`, and an icon button with `aria-label="Sign out"` that calls `logout`. It stands in `.admSidebarFoot` below the collapse button. When the sidebar is collapsed, the avatar and the button stand under each other and use the existing tooltip.
-- [ ] **Step 4: Remove `SignalParticles` and `.admGlow`** from the layout, and their rules.
-- [ ] **Step 5: Take the measurements of the member shell** from `app.css`:
+- [x] **Step 1: Write the failing test** in `tests/admin-console.test.tsx`, next to the sidebar test, rendering the layout the way that test does: "shows who is signed in at the bottom of the sidebar". Inside the element with id `admin-navigation` it finds the person's name, their first role in `ROLE_ORDER` (for example "Super admin", followed by "+4" when they hold five) and a button named "Sign out"; clicking it calls `logout` once; no button's name starts with "Account:".
+- [x] **Step 2: Run it;** it fails.
+- [x] **Step 3: Replace `AccountMenu` with `SidebarUser`** in `layout.tsx`: `Avatar` in size `sm`, name, role line with the email as its `title`, and an icon button with `aria-label="Sign out"` that calls `logout`. It stands in `.admSidebarFoot` below the collapse button. When the sidebar is collapsed, the avatar and the button stand under each other and use the existing tooltip.
+- [x] **Step 4: Remove `SignalParticles` and `.admGlow`** from the layout, and their rules.
+- [x] **Step 5: Take the measurements of the member shell** from `app.css`:
 
 | Part | Like | Values |
 | --- | --- | --- |
@@ -161,32 +161,32 @@ it("has no decorative gradient or glow", () => {
 | `.admPageHeader h1`, `.admPageLead` | `.spPageHeader h1`, `.spPageLead` | 20 px, 600, `-.015em`; 13 px |
 
   In the collapsed state the icons must stay centred on the 64 px rail: with 8 px nav padding and 16 px icons, the link's own padding is 16 px there.
-- [ ] **Step 6: Phones:** the drawer starts under the 52 px top bar, as `.sidebar` does; the person and "Sign out" stay visible in it, only the collapse button is hidden.
-- [ ] **Step 7: Verify** as in Task 1, then in the browser: collapse with the button and with `[`, tooltips, Escape, phone drawer, keyboard only.
-- [ ] **Step 8: Commit** `feat(admin): give the console the member app's shell`.
-- [ ] **Step 9: Stop.** Show the person `/admin` and `/w/northstar-labs` side by side at 1440 px and wait for their yes before Task 3.
+- [x] **Step 6: Phones:** the drawer starts under the 52 px top bar, as `.sidebar` does; the person and "Sign out" stay visible in it, only the collapse button is hidden.
+- [x] **Step 7: Verify** as in Task 1, then in the browser: collapse with the button and with `[`, tooltips, Escape, phone drawer, keyboard only.
+- [x] **Step 8: Commit** `feat(admin): give the console the member app's shell`.
+- [x] **Step 9: Stop.** Show the person `/admin` and `/w/northstar-labs` side by side at 1440 px and wait for their yes before Task 3.
 
 ### Task 3: Shared pieces
 
 **Files:** modify `src/app/admin/admin.css`, and `_components/ui.tsx`, `trend-cards.tsx`, `reason-dialog.tsx`, `drawer.tsx`, `bento.tsx` only where a class is not enough. Existing tests `admin-bento`, `admin-trend-cards`, `admin-reason-dialog`, `dialog-focus`.
 
-- [ ] **Step 1: Buttons and fields:** `.admBtn` 30 px with `0 11px`, `.admBtnSm` 26 px, `.admIconBtn` 28 px, primary without lift; `.admSearch`, `.admSelect`, `.admDate` 30 px; the note field like `.spTextarea`.
-- [ ] **Step 2: Tabs and switches:** `.admTab` like `.spTabs button` (38 px, accent line); `.admSegmented` like `.spSegment`.
-- [ ] **Step 3: Key numbers as one strip:** `.admTrendCards` becomes one bordered surface with hairlines between its cells, like `.spStats`: 20 px value, 12 px label in normal case, sparkline kept. Keep the two `grid-template-columns` declarations word for word, because `admin-trend-cards.test.tsx` reads them. `.admKpis` and `.admKpiCard` follow the same look.
-- [ ] **Step 4: Cards and tables:** `.admCard`, `.admPanel` like `.spPanel` (head 48 px, `10px 16px`, title 14 px 600), no shadow change on hover; `.admTable` like `.spTable` (head 32 px and 11 px, rows 44 px, `6px 12px`).
-- [ ] **Step 5: Motion:** `.admLift` keeps its class, because tests query it, but loses movement and shine: delete `adm-sheen`, `.admLift::after` and the `translateY`. Only things that open something (`.admPersonCard`, `.admBoardCard`, linked key numbers) go to `--sp-e2` on hover, inside the `prefers-reduced-motion: no-preference` query.
-- [ ] **Step 6: Floating layers:** `.admMenu`, `.admFacetPanel`, `.admDialog`, `.admDrawer`, `.admToast` with `--sp-r3` and `--sp-e3`; dialog title 16 px.
-- [ ] **Step 7: States:** `.admEmpty`, `.admError`, `.admSkeleton`, `.admCenteredCard` like `.spEmpty`, `.spAlertDanger`, `.spSkeleton`, `.wsStateCard`.
-- [ ] **Step 8: Verify** as in Task 1. In the browser: a reason dialog, a row menu in the last table row, a filter panel, an empty search, a toast.
-- [ ] **Step 9: Commit** `feat(admin): draw shared pieces like the member app`.
+- [x] **Step 1: Buttons and fields:** `.admBtn` 30 px with `0 11px`, `.admBtnSm` 26 px, `.admIconBtn` 28 px, primary without lift; `.admSearch`, `.admSelect`, `.admDate` 30 px; the note field like `.spTextarea`.
+- [x] **Step 2: Tabs and switches:** `.admTab` like `.spTabs button` (38 px, accent line); `.admSegmented` like `.spSegment`.
+- [x] **Step 3: Key numbers as one strip:** `.admTrendCards` becomes one bordered surface with hairlines between its cells, like `.spStats`: 20 px value, 12 px label in normal case, sparkline kept. Keep the two `grid-template-columns` declarations word for word, because `admin-trend-cards.test.tsx` reads them. `.admKpis` and `.admKpiCard` follow the same look.
+- [x] **Step 4: Cards and tables:** `.admCard`, `.admPanel` like `.spPanel` (head 48 px, `10px 16px`, title 14 px 600), no shadow change on hover; `.admTable` like `.spTable` (head 32 px and 11 px, rows 44 px, `6px 12px`).
+- [x] **Step 5: Motion:** `.admLift` keeps its class, because tests query it, but loses movement and shine: delete `adm-sheen`, `.admLift::after` and the `translateY`. Only things that open something (`.admPersonCard`, `.admBoardCard`, linked key numbers) go to `--sp-e2` on hover, inside the `prefers-reduced-motion: no-preference` query.
+- [x] **Step 6: Floating layers:** `.admMenu`, `.admFacetPanel`, `.admDialog`, `.admDrawer`, `.admToast` with `--sp-r3` and `--sp-e3`; dialog title 16 px.
+- [x] **Step 7: States:** `.admEmpty`, `.admError`, `.admSkeleton`, `.admCenteredCard` like `.spEmpty`, `.spAlertDanger`, `.spSkeleton`, `.wsStateCard`.
+- [x] **Step 8: Verify** as in Task 1. In the browser: a reason dialog, a row menu in the last table row, a filter panel, an empty search, a toast.
+- [x] **Step 9: Commit** `feat(admin): draw shared pieces like the member app`.
 
 ### Tasks 4 to 6: The screens
 
 The same steps for each task. Change CSS first, markup only when CSS cannot do it.
 
-- [ ] **Task 4: Insights.** `/admin`, `/admin/analytics` with System health. Tiles line up in height; the status banner, checks and gauges use the tones; `.admEyebrow` in normal case.
-- [ ] **Task 5: Moderation.** `/admin/reports` with the queue, detail and `J`/`K` shortcuts, `/admin/communities`, `/admin/communities/{id}`, `/admin/campaigns` as board and list. Board columns like the member board: `--sp-sunken`, `--sp-r2`. `PostPreview` looks like a post.
-- [ ] **Task 6: Administration.** `/admin/users` as cards, table and "Roles & access", `/admin/users/{id}`, `/admin/billing`, `/admin/audit`.
+- [x] **Task 4: Insights.** `/admin`, `/admin/analytics` with System health. Tiles line up in height; the status banner, checks and gauges use the tones; `.admEyebrow` in normal case.
+- [x] **Task 5: Moderation.** `/admin/reports` with the queue, detail and `J`/`K` shortcuts, `/admin/communities`, `/admin/communities/{id}`, `/admin/campaigns` as board and list. Board columns like the member board: `--sp-sunken`, `--sp-r2`. `PostPreview` looks like a post.
+- [x] **Task 6: Administration.** `/admin/users` as cards, table and "Roles & access", `/admin/users/{id}`, `/admin/billing`, `/admin/audit`.
 
 For each:
 1. Compare every screen with a member screen of the same kind at 1440 px: tables with `/w/northstar-labs/members`, charts with `/w/northstar-labs/insights`, boards with a project board.
@@ -196,16 +196,16 @@ For each:
 
 ### Task 7: Clean up, documents, review
 
-- [ ] Delete `adm*` rules that no TSX file uses any more.
-- [ ] Update `Documents/context.md` where it describes the admin look, if it does, and add a line at the top of the [restyle design](2026-11-05-member-app-restyle-design.md): "Since 2026-12-26 the admin console follows these rules too."
-- [ ] Run `pnpm check`. If suites exceed their time limit, follow the note in `Documents/automation/testing.md`.
-- [ ] Take pictures of every admin screen at 1440 and 390 px, outside the repository.
-- [ ] Ask one reviewer who did not write this (another tool is welcome) to look for behavior that changed: `git diff` of `*.tsx` should show markup and classes only, apart from `SidebarUser`.
-- [ ] Commit `chore(admin): remove unused console styles`. Do not push, open or merge a pull request unless the person asks for it.
+- [x] Delete `adm*` rules that no TSX file uses any more.
+- [x] Update `Documents/context.md` where it describes the admin look, if it does, and add a line at the top of the [restyle design](2026-11-05-member-app-restyle-design.md): "Since 2026-12-26 the admin console follows these rules too."
+- [x] Run `pnpm check`. If suites exceed their time limit, follow the note in `Documents/automation/testing.md`.
+- [x] Take pictures of every admin screen at 1440 and 390 px, outside the repository.
+- [x] Ask one reviewer who did not write this (another tool is welcome) to look for behavior that changed: `git diff` of `*.tsx` should show markup and classes only, apart from `SidebarUser`.
+- [x] Commit `chore(admin): remove unused console styles`. Do not push, open or merge a pull request unless the person asks for it.
 
 ## Done means
 
-- [ ] Someone who sees `/w/northstar-labs` and `/admin` next to each other takes them for one product.
-- [ ] `tests/admin-style.test.ts` passes; no other test was removed or loosened.
-- [ ] All eight sections checked at 1440 px, 390 px, with reduced motion and by keyboard.
-- [ ] The report lists commands with their results, what nobody tried, and what a person has to decide.
+- [x] Someone who sees `/w/northstar-labs` and `/admin` next to each other takes them for one product.
+- [x] `tests/admin-style.test.ts` passes; no other test was removed or loosened.
+- [x] All eight sections checked at 1440 px, 390 px, with reduced motion and by keyboard.
+- [x] The report lists commands with their results, what nobody tried, and what a person has to decide.

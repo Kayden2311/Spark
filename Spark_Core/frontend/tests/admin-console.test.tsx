@@ -68,6 +68,7 @@ beforeEach(() => {
   auth.isAuthenticated = true;
   auth.isLoading = false;
   auth.platformRoles = ["content_moderator"];
+  auth.logout.mockClear();
   navigation.pathname = "/admin";
   navigation.search = new URLSearchParams();
   router.replace.mockClear();
@@ -100,6 +101,21 @@ describe("admin console shell", () => {
     expect(within(nav).getAllByRole("link").map((link) => link.textContent)).toEqual(["Overview", expect.stringMatching(/^Reports/)]);
     expect(await within(nav).findByRole("link", { name: /Reports.*2 need attention/u })).toBeInTheDocument();
     expect(within(nav).getByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("shows who is signed in at the bottom of the sidebar", async () => {
+    auth.platformRoles = ["campaign_moderator", "content_moderator", "community_moderator", "platform_admin", "super_admin"];
+    mockApi({ "GET /api/v1/admin/overview": json(overview) });
+    const { container } = render(<AdminLayout><p>Content</p></AdminLayout>);
+    const sidebar = container.querySelector("#admin-navigation") as HTMLElement;
+    expect(sidebar).not.toBeNull();
+    expect(within(sidebar).getByText("Casey Staff")).toBeInTheDocument();
+    expect(within(sidebar).getByText(/Super admin/u)).toBeInTheDocument();
+    expect(within(sidebar).getByText("+4")).toBeInTheDocument();
+    const signOut = within(sidebar).getByRole("button", { name: "Sign out" });
+    await userEvent.click(signOut);
+    expect(auth.logout).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: /^Account:/u })).not.toBeInTheDocument();
   });
 });
 
@@ -272,6 +288,15 @@ describe("review fixes", () => {
     await userEvent.type(within(dialog).getByRole("textbox", { name: /reason/i }), "Not a violation");
     await userEvent.click(within(dialog).getByRole("button", { name: "Dismiss report" }));
     await waitFor(() => expect(listCalls).toBe(2));
+  });
+
+  it("names every audit target in the plural", async () => {
+    auth.platformRoles = ["platform_admin"];
+    navigation.pathname = "/admin/audit";
+    mockApi({ "GET /api/v1/admin/overview": json(overview), "GET /api/v1/admin/audit-logs": json({ items: [], nextCursor: null }) });
+    render(<AdminLayout><AuditLogPage /></AdminLayout>);
+    const target = await screen.findByRole("combobox", { name: "Target" });
+    expect(within(target).getAllByRole("option").slice(1).map((option) => option.textContent)).toEqual(["Reports", "Communities", "Users", "Campaigns"]);
   });
 
   it("clears every audit filter in one navigation", async () => {
