@@ -11,7 +11,6 @@ import { useAuth } from "../auth-context";
 import { AdminProvider, useAdmin } from "./_components/admin-context";
 import { AuditIcon, BillingIcon, ChartIcon, ChevronIcon, CloseIcon, CommunityIcon, ExternalIcon, FlagIcon, LogoutIcon, MegaphoneIcon, MenuIcon, OverviewIcon, SidebarIcon, UserIcon } from "./_components/icons";
 import { Avatar } from "./_components/ui";
-import { SESSION_EXPIRED_EVENT } from "./_lib/api";
 import { isStaff, sectionForPath, visibleSections, type SectionId } from "./_lib/access";
 import { ROLE_LABELS } from "./_lib/format";
 import type { Overview, PlatformRole } from "./_lib/types";
@@ -269,7 +268,7 @@ function CenteredMessage({ title, children }: { title: string; children?: ReactN
 }
 
 export default function AdminLayout({ children }: { children: ReactNode }) {
-  const { isAuthenticated, isLoading, platformRoles, refreshSession } = useAuth();
+  const { isAuthenticated, isLoading, platformRoles } = useAuth();
   const router = useRouter();
   const unverified = useEmailGate();
   const pathname = usePathname();
@@ -278,12 +277,6 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!isLoading && !isAuthenticated) router.replace(signInUrl);
   }, [isLoading, isAuthenticated, router, signInUrl]);
-
-  useEffect(() => {
-    const onExpired = () => void refreshSession();
-    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
-    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
-  }, [refreshSession]);
 
   if (isLoading || !isAuthenticated || unverified) return <CenteredMessage title="Checking your access…" />;
   if (!isStaff(platformRoles)) {

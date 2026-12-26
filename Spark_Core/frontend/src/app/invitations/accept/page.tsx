@@ -9,7 +9,7 @@ import { isUnverified } from "../../_lib/email-gate";
 import { useAuth } from "../../auth-context";
 import { SparkLogo as SparkMark } from "../../brand/spark-logo";
 import { initials } from "../../components";
-import { ApiError, SESSION_EXPIRED_EVENT, messageOf, roleLabel, workspaceApi, type AcceptedInvitation, type InvitationPreview } from "../../w/_lib/api";
+import { ApiError, messageOf, roleLabel, workspaceApi, type AcceptedInvitation, type InvitationPreview } from "../../w/_lib/api";
 
 const TOKEN_PATTERN = /^[0-9a-f]{64}$/u;
 const RETURN_TO = "/invitations/accept";
@@ -110,12 +110,6 @@ export default function AcceptInvitationPage() {
       });
     return () => controller.abort();
   }, [attempt]);
-
-  useEffect(() => {
-    const onExpired = () => void refreshSession();
-    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
-    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
-  }, [refreshSession]);
 
   const join = async () => {
     if (state.kind !== "ready" || joining) return;
