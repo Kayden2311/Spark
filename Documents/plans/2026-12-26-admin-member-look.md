@@ -164,21 +164,21 @@ it("has no decorative gradient or glow", () => {
 - [x] **Step 6: Phones:** the drawer starts under the 52 px top bar, as `.sidebar` does; the person and "Sign out" stay visible in it, only the collapse button is hidden.
 - [x] **Step 7: Verify** as in Task 1, then in the browser: collapse with the button and with `[`, tooltips, Escape, phone drawer, keyboard only.
 - [x] **Step 8: Commit** `feat(admin): give the console the member app's shell`.
-- [ ] **Step 9: Stop.** Show the person `/admin` and `/w/northstar-labs` side by side at 1440 px and wait for their yes before Task 3.
+- [x] **Step 9: Stop.** Show the person `/admin` and `/w/northstar-labs` side by side at 1440 px and wait for their yes before Task 3.
 
 ### Task 3: Shared pieces
 
 **Files:** modify `src/app/admin/admin.css`, and `_components/ui.tsx`, `trend-cards.tsx`, `reason-dialog.tsx`, `drawer.tsx`, `bento.tsx` only where a class is not enough. Existing tests `admin-bento`, `admin-trend-cards`, `admin-reason-dialog`, `dialog-focus`.
 
-- [ ] **Step 1: Buttons and fields:** `.admBtn` 30 px with `0 11px`, `.admBtnSm` 26 px, `.admIconBtn` 28 px, primary without lift; `.admSearch`, `.admSelect`, `.admDate` 30 px; the note field like `.spTextarea`.
-- [ ] **Step 2: Tabs and switches:** `.admTab` like `.spTabs button` (38 px, accent line); `.admSegmented` like `.spSegment`.
-- [ ] **Step 3: Key numbers as one strip:** `.admTrendCards` becomes one bordered surface with hairlines between its cells, like `.spStats`: 20 px value, 12 px label in normal case, sparkline kept. Keep the two `grid-template-columns` declarations word for word, because `admin-trend-cards.test.tsx` reads them. `.admKpis` and `.admKpiCard` follow the same look.
-- [ ] **Step 4: Cards and tables:** `.admCard`, `.admPanel` like `.spPanel` (head 48 px, `10px 16px`, title 14 px 600), no shadow change on hover; `.admTable` like `.spTable` (head 32 px and 11 px, rows 44 px, `6px 12px`).
-- [ ] **Step 5: Motion:** `.admLift` keeps its class, because tests query it, but loses movement and shine: delete `adm-sheen`, `.admLift::after` and the `translateY`. Only things that open something (`.admPersonCard`, `.admBoardCard`, linked key numbers) go to `--sp-e2` on hover, inside the `prefers-reduced-motion: no-preference` query.
-- [ ] **Step 6: Floating layers:** `.admMenu`, `.admFacetPanel`, `.admDialog`, `.admDrawer`, `.admToast` with `--sp-r3` and `--sp-e3`; dialog title 16 px.
-- [ ] **Step 7: States:** `.admEmpty`, `.admError`, `.admSkeleton`, `.admCenteredCard` like `.spEmpty`, `.spAlertDanger`, `.spSkeleton`, `.wsStateCard`.
-- [ ] **Step 8: Verify** as in Task 1. In the browser: a reason dialog, a row menu in the last table row, a filter panel, an empty search, a toast.
-- [ ] **Step 9: Commit** `feat(admin): draw shared pieces like the member app`.
+- [x] **Step 1: Buttons and fields:** `.admBtn` 30 px with `0 11px`, `.admBtnSm` 26 px, `.admIconBtn` 28 px, primary without lift; `.admSearch`, `.admSelect`, `.admDate` 30 px; the note field like `.spTextarea`.
+- [x] **Step 2: Tabs and switches:** `.admTab` like `.spTabs button` (38 px, accent line); `.admSegmented` like `.spSegment`.
+- [x] **Step 3: Key numbers as one strip:** `.admTrendCards` becomes one bordered surface with hairlines between its cells, like `.spStats`: 20 px value, 12 px label in normal case, sparkline kept. Keep the two `grid-template-columns` declarations word for word, because `admin-trend-cards.test.tsx` reads them. `.admKpis` and `.admKpiCard` follow the same look.
+- [x] **Step 4: Cards and tables:** `.admCard`, `.admPanel` like `.spPanel` (head 48 px, `10px 16px`, title 14 px 600), no shadow change on hover; `.admTable` like `.spTable` (head 32 px and 11 px, rows 44 px, `6px 12px`).
+- [x] **Step 5: Motion:** `.admLift` keeps its class, because tests query it, but loses movement and shine: delete `adm-sheen`, `.admLift::after` and the `translateY`. Only things that open something (`.admPersonCard`, `.admBoardCard`, linked key numbers) go to `--sp-e2` on hover, inside the `prefers-reduced-motion: no-preference` query.
+- [x] **Step 6: Floating layers:** `.admMenu`, `.admFacetPanel`, `.admDialog`, `.admDrawer`, `.admToast` with `--sp-r3` and `--sp-e3`; dialog title 16 px.
+- [x] **Step 7: States:** `.admEmpty`, `.admError`, `.admSkeleton`, `.admCenteredCard` like `.spEmpty`, `.spAlertDanger`, `.spSkeleton`, `.wsStateCard`.
+- [x] **Step 8: Verify** as in Task 1. In the browser: a reason dialog, a row menu in the last table row, a filter panel, an empty search, a toast.
+- [x] **Step 9: Commit** `feat(admin): draw shared pieces like the member app`.
 
 ### Tasks 4 to 6: The screens
 
