@@ -26,7 +26,7 @@ Preconditions:
 - **Create task.** Read column names dynamically from `GET /api/v1/projects/<id>/board`. Quick-add `Verify conflict <runId>` in the first column. Confirm card appears and record its `id` and `version`.
 - **Move task.** Click `Move to… (VB-1)` and pick the second column. Confirm via board API that `statusId` changed and `version` incremented by 1. Reload owner board so it holds that version cleanly.
 - **Simulate teammate edit.** From the invitee browser context, send `PATCH /api/v1/issues/<id>` with `If-Match: "v<version>"` moving the card to the final column. Confirm `200` and version increment.
-- **Trigger conflict in UI.** On owner's stale board, click `Move to… (VB-1)` and pick the first column. Assert the `PATCH` returns HTTP `412`, the UI displays `Updated by a teammate — the board was refreshed.`, and the card appears in the teammate's column with the newer version preserved.
+- **Trigger conflict in UI.** On owner's stale board, click `Move to… (VB-1)` and pick the first column. Assert the `PATCH` returns HTTP `412` with `code === "version_mismatch"`, the UI displays `Updated by a teammate — the board was refreshed.`, and the card appears in the teammate's column with the newer version preserved.
 - **Proof.** Screenshots `j3-01` through `j3-04` and the `412` API event in `summary.json`.
 
 ## Gotchas

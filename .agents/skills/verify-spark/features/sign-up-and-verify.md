@@ -24,7 +24,7 @@ Preconditions:
 - **Submit sign-up.** Fill `Full name or founder handle`, `Work email`, and `Password`, then click `Create account`. The browser moves to `/verify-email` showing heading `Check your inbox`.
 - **Fetch email link.** Poll Mailpit for `verify-<runId>-owner@spark.test` matching `/verify-email#token=<64-hex>` on the lane's `http://localhost:<webPort>` origin. The email arrives via the background worker.
 - **Confirm email.** Navigate to the link. Heading `Email confirmed` appears and `#token=` is removed from `page.url()`.
-- **Enter app.** Click `Continue`. Browser reaches `/workspace`. `GET /api/v1/me` returns `200` with `user.emailVerified === true`.
+- **Enter app.** Click `Continue`. Browser reaches `/workspace`. `GET /api/v1/me` returns `200` with matching `user.email` and `user.emailVerified === true`.
 - **Proof.** Before/after screenshots `j1-01-signup-before.png`, `j1-02-verify-pending.png`, `j1-03-email-confirmed.png`, `j1-04-workspace-reached.png` and redacted API events in `summary.json`.
 
 ## Gotchas

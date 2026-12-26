@@ -25,8 +25,8 @@ Preconditions:
 
 - **Report post.** As owner (not the post author), open `More actions for <postTitle>`, click `Report`, choose `Spam`, fill `Details (optional)`, click `Send`. Capture `201` and `report.id`, verify `Thanks — moderators will review this.`.
 - **Decide as staff.** In a third browser context, sign in as `admin@spark.app` and open `/admin/reports`. Locate `#report-<reportId>` (clicking `Load more` if needed), select it, click `Hide content`, enter `Verified moderation check <runId>`, and confirm. Assert `POST /api/v1/admin/reports/<reportId>/actions` returns `200` and toast `Content hidden and its open reports resolved.` appears.
-- **Verify hidden post.** As the post author (`inviteePage`), call `GET /api/v1/posts/<postId>` and assert HTTP `404`.
-- **Verify audit log.** Open `/admin/audit` and wait for `Verified moderation check <runId>` to be visible. Confirm `GET /api/v1/admin/audit-logs?targetId=<reportId>` returns an entry with matching `reason` and `target.id`.
+- **Verify hidden post.** As the post author (`inviteePage`), call `GET /api/v1/posts/<postId>` and assert HTTP `404`, and call `GET /api/v1/communities/<id>/posts` to confirm the hidden post is absent while the owner's unreported post remains visible.
+- **Verify audit log.** Open `/admin/audit` and wait for `Verified moderation check <runId>` to be visible. Confirm `GET /api/v1/admin/audit-logs?targetId=<reportId>` returns an entry with matching `reason`, `target.id`, `action === "report.hide"`, and `actor.id` matching the signed-in staff user from `GET /api/v1/me`.
 - **Proof.** Screenshots `j5-01` through `j5-05` and redacted API events in `summary.json`.
 
 ## Gotchas

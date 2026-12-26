@@ -99,9 +99,13 @@ async function signUpAndVerifyOwner(page, recorder, record, ctx) {
 
   const me = await apiFetch(page, "/me");
   assert(me.status === 200, `GET /api/v1/me failed with HTTP ${me.status}`);
+  assert(
+    me.json?.user?.email?.toLowerCase() === ctx.owner.email.toLowerCase(),
+    `Expected signed-in user email ${ctx.owner.email}, got ${me.json?.user?.email}`,
+  );
   assert(me.json?.user?.emailVerified === true, "Expected user.emailVerified to be true after confirmation");
   ctx.owner.id = me.json.user.id;
-  recorder.step(record, "Confirmed user.emailVerified === true via API");
+  recorder.step(record, "Confirmed owner identity and emailVerified === true via API");
 }
 
 async function createWorkspaceAndInviteMember(ownerPage, inviteePage, recorder, record, ctx) {
@@ -170,13 +174,28 @@ async function createWorkspaceAndInviteMember(ownerPage, inviteePage, recorder, 
   assert(membersRes.status === 200, `GET members failed (${membersRes.status})`);
   const items = membersRes.json?.items || [];
   assert(items.length === 2, `Expected 2 active members, found ${items.length}`);
+  const ownerRecord = items.find((m) => m.userId === ctx.owner.id);
+  assert(Boolean(ownerRecord), "Workspace owner not found in workspace members list");
+  assert(ownerRecord.role === "owner", `Expected workspace owner role "owner", got "${ownerRecord.role}"`);
   const memberRecord = items.find((m) => m.email?.toLowerCase() === ctx.member.email.toLowerCase());
   assert(Boolean(memberRecord), "Invited member not found in workspace members list");
+  assert(memberRecord.role === "member", `Expected invited member role "member", got "${memberRecord.role}"`);
   ctx.member.id = memberRecord.userId;
 
   const memberMe = await apiFetch(inviteePage, "/me");
   assert(memberMe.status === 200 && memberMe.json?.user?.emailVerified === true, "Invitee should be verified by invitation token");
-  recorder.step(record, "Verified both members active and invitee emailVerified === true");
+  assert(
+    memberMe.json?.user?.email?.toLowerCase() === ctx.member.email.toLowerCase(),
+    `Expected invitee email ${ctx.member.email}, got ${memberMe.json?.user?.email}`,
+  );
+
+  // A plain member must be refused on admin-only workspace operations.
+  const memberInvitesRes = await apiFetch(inviteePage, `/workspaces/${ctx.workspace.id}/invitations`);
+  assert(
+    memberInvitesRes.status === 403 && memberInvitesRes.json?.code === "insufficient_role",
+    `Expected invited member to be refused on GET invitations with 403 insufficient_role, got ${memberInvitesRes.status} ${memberInvitesRes.json?.code || ""}`.trim(),
+  );
+  recorder.step(record, "Verified owner role, member role, invitee identity/verification, and 403 on admin-only invitations list");
 }
 
 async function createAndMoveTaskWithConflict(ownerPage, inviteePage, recorder, record, ctx) {
@@ -262,6 +281,8 @@ async function createAndMoveTaskWithConflict(ownerPage, inviteePage, recorder, r
   await ownerPage.getByRole("menuitemradio", { name: firstCol.name }).click();
   const conflictRes = await conflictResponsePromise;
   assert(conflictRes.status() === 412, `Expected HTTP 412 version_mismatch, got ${conflictRes.status()}`);
+  const conflictBody = await conflictRes.json().catch(() => null);
+  assert(conflictBody?.code === "version_mismatch", `Expected 412 error code "version_mismatch", got "${conflictBody?.code}"`);
 
   await ownerPage.getByText("Updated by a teammate — the board was refreshed.").waitFor({ state: "visible", timeout: 15_000 });
   const refreshedCardCol = ownerPage.getByRole("group", { name: new RegExp(`^${targetCol.name} column,`, "i") });
@@ -305,16 +326,57 @@ async function joinPrivateCommunityAndPost(ownerPage, inviteePage, recorder, rec
   await recorder.shot(record, ownerPage, "01-private-community-created");
   recorder.step(record, "Created private community", { slug: ctx.community.slug });
 
+  // Owner seeds a post in the private community so pre-approval access checks are meaningful.
+  await ownerPage.getByLabel("Title").fill(ctx.ownerPost.title);
+  await ownerPage.getByLabel("Body").fill(ctx.ownerPost.body);
+  const ownerPostResPromise = ownerPage.waitForResponse(
+    (res) => res.url().includes(`/api/v1/communities/${ctx.community.id}/posts`) && res.request().method() === "POST",
+    { timeout: 15_000 },
+  );
+  await ownerPage.getByRole("button", { name: "Post", exact: true }).click();
+  const ownerPostRes = await ownerPostResPromise;
+  assert(ownerPostRes.status() === 201, `Expected HTTP 201 creating owner post, got ${ownerPostRes.status()}`);
+  const createdOwnerPost = await ownerPostRes.json();
+  assert(createdOwnerPost?.author?.id === ctx.owner.id, `Expected owner post author ${ctx.owner.id}, got ${createdOwnerPost?.author?.id}`);
+  ctx.ownerPost.id = createdOwnerPost.id;
+  await ownerPage.getByRole("link", { name: ctx.ownerPost.title }).waitFor({ state: "visible", timeout: 15_000 });
+  recorder.step(record, "Owner published private post before approval", { postId: ctx.ownerPost.id });
+
   await inviteePage.goto(`${ctx.baseUrl}/communities/${ctx.community.slug}`, { waitUntil: "domcontentloaded" });
   await inviteePage.getByRole("link", { name: "Request access" }).waitFor({ state: "visible", timeout: 20_000 });
+  assert((await inviteePage.getByText(ctx.ownerPost.title).count()) === 0, "Non-member must not see private post title before approval");
+  const preRequestFeed = await apiFetch(inviteePage, `/communities/${ctx.community.id}/posts`);
+  assert(
+    preRequestFeed.status === 403 && preRequestFeed.json?.code === "members_only",
+    `Expected non-member feed read to return 403 members_only, got ${preRequestFeed.status} ${preRequestFeed.json?.code || ""}`.trim(),
+  );
+  const preRequestPost = await apiFetch(inviteePage, `/posts/${ctx.ownerPost.id}`);
+  assert(
+    preRequestPost.status === 404 && preRequestPost.json?.code === "post_not_found",
+    `Expected non-member post read to return 404 post_not_found, got ${preRequestPost.status} ${preRequestPost.json?.code || ""}`.trim(),
+  );
   await recorder.shot(record, inviteePage, "02-request-access-before");
+  recorder.step(record, "Confirmed non-member cannot read private post before requesting access");
+
   await inviteePage.getByRole("link", { name: "Request access" }).click();
   await inviteePage.waitForURL(`**/communities/${ctx.community.slug}/request`, { timeout: 10_000 });
   await inviteePage.getByLabel(/Message to the owners/i).fill(`Requesting access for ${ctx.runId}`);
   await inviteePage.getByRole("button", { name: "Send request" }).click();
   await inviteePage.waitForURL(`**/communities/${ctx.community.slug}/request/sent`, { timeout: 15_000 });
   await recorder.shot(record, inviteePage, "03-request-sent");
-  recorder.step(record, "Invitee sent membership request");
+
+  // Pending request must not grant early read access.
+  const pendingFeed = await apiFetch(inviteePage, `/communities/${ctx.community.id}/posts`);
+  assert(
+    pendingFeed.status === 403 && pendingFeed.json?.code === "members_only",
+    `Expected pending requester feed read to return 403 members_only, got ${pendingFeed.status} ${pendingFeed.json?.code || ""}`.trim(),
+  );
+  const pendingPost = await apiFetch(inviteePage, `/posts/${ctx.ownerPost.id}`);
+  assert(
+    pendingPost.status === 404 && pendingPost.json?.code === "post_not_found",
+    `Expected pending requester post read to return 404 post_not_found, got ${pendingPost.status} ${pendingPost.json?.code || ""}`.trim(),
+  );
+  recorder.step(record, "Invitee sent membership request and remains blocked before approval");
 
   await ownerPage.getByRole("link", { name: "Manage" }).click();
   await ownerPage.waitForURL(`**/communities/${ctx.community.slug}/manage`, { timeout: 15_000 });
@@ -327,6 +389,16 @@ async function joinPrivateCommunityAndPost(ownerPage, inviteePage, recorder, rec
 
   await inviteePage.goto(`${ctx.baseUrl}/communities/${ctx.community.slug}`, { waitUntil: "domcontentloaded" });
   await inviteePage.getByText("You're a member").waitFor({ state: "visible", timeout: 15_000 });
+  await inviteePage.getByRole("link", { name: ctx.ownerPost.title }).waitFor({ state: "visible", timeout: 15_000 });
+  const approvedPost = await apiFetch(inviteePage, `/posts/${ctx.ownerPost.id}`);
+  assert(approvedPost.status === 200 && approvedPost.json?.id === ctx.ownerPost.id, `Expected approved member to read owner post (200), got ${approvedPost.status}`);
+  const approvedFeed = await apiFetch(inviteePage, `/communities/${ctx.community.id}/posts`);
+  assert(
+    approvedFeed.status === 200 && (approvedFeed.json?.items || []).some((p) => p.id === ctx.ownerPost.id),
+    `Expected approved member feed to return 200 containing owner post ${ctx.ownerPost.id}`,
+  );
+  recorder.step(record, "Confirmed approved member can read owner's private post in UI and API");
+
   await inviteePage.getByLabel("Title").fill(ctx.post.title);
   await inviteePage.getByLabel("Body").fill(ctx.post.body);
   const createPostResPromise = inviteePage.waitForResponse(
@@ -337,6 +409,8 @@ async function joinPrivateCommunityAndPost(ownerPage, inviteePage, recorder, rec
   const createPostRes = await createPostResPromise;
   assert(createPostRes.status() === 201, `Expected HTTP 201 creating post, got ${createPostRes.status()}`);
   const createdPost = await createPostRes.json();
+  assert(createdPost?.author?.id === ctx.member.id, `Expected post author ${ctx.member.id}, got ${createdPost?.author?.id}`);
+  assert(createdPost?.communityId === ctx.community.id, `Expected post communityId ${ctx.community.id}, got ${createdPost?.communityId}`);
   ctx.post.id = createdPost.id;
 
   await inviteePage.getByRole("link", { name: ctx.post.title }).waitFor({ state: "visible", timeout: 15_000 });
@@ -414,9 +488,14 @@ async function reportDecideAndAudit(ownerPage, inviteePage, staffPage, recorder,
   await recorder.shot(record, staffPage, "04-staff-report-hidden");
   recorder.step(record, "Staff hid reported content with reason");
 
-  // Confirm hidden post is no longer visible to the member author.
+  // Confirm hidden post is no longer visible to the member author, while the owner's post stays visible.
   const authorPostCheck = await apiFetch(inviteePage, `/posts/${ctx.post.id}`);
   assert(authorPostCheck.status === 404, `Expected hidden post to answer 404 to non-moderator author, got ${authorPostCheck.status}`);
+  const authorFeedCheck = await apiFetch(inviteePage, `/communities/${ctx.community.id}/posts`);
+  assert(authorFeedCheck.status === 200, `Expected author feed read to return 200, got ${authorFeedCheck.status}`);
+  const feedIds = (authorFeedCheck.json?.items || []).map((p) => p.id);
+  assert(!feedIds.includes(ctx.post.id), "Hidden post must not appear in the community feed for non-moderator author");
+  assert(feedIds.includes(ctx.ownerPost.id), "Unreported owner post must remain visible in the community feed");
 
   // Confirm audit log entry via sidebar navigation (real user path; avoids full reload).
   await staffPage.getByRole("link", { name: "Audit log" }).click();
@@ -424,12 +503,16 @@ async function reportDecideAndAudit(ownerPage, inviteePage, staffPage, recorder,
   await staffPage.getByText(reasonText).waitFor({ state: "visible", timeout: 15_000 });
   await recorder.shot(record, staffPage, "05-audit-log-entry");
 
+  const staffMe = await apiFetch(staffPage, "/me");
+  assert(staffMe.status === 200 && Boolean(staffMe.json?.user?.id), `GET /api/v1/me as staff failed (${staffMe.status})`);
   const auditRes = await apiFetch(staffPage, `/admin/audit-logs?targetId=${encodeURIComponent(reportId)}`);
   assert(auditRes.status === 200, `GET audit-logs failed (${auditRes.status})`);
   const match = (auditRes.json?.items || []).find((entry) => entry.reason === reasonText);
   assert(Boolean(match), "Audit log entry with exact moderation reason was not found via API");
   assert(match.target?.id === reportId, `Expected audit target.id ${reportId}, got ${match.target?.id}`);
-  recorder.step(record, "Audit log entry confirmed in UI and API", { auditId: match.id, action: match.action });
+  assert(match.action === "report.hide", `Expected audit action "report.hide", got "${match.action}"`);
+  assert(match.actor?.id === staffMe.json.user.id, `Expected audit actor.id ${staffMe.json.user.id}, got ${match.actor?.id}`);
+  recorder.step(record, "Audit log entry confirmed in UI and API", { auditId: match.id, action: match.action, actorId: match.actor.id });
 }
 
 export async function runJourneys({ browser, config, opts, recorder, runId }) {
@@ -465,6 +548,11 @@ export async function runJourneys({ browser, config, opts, recorder, runId }) {
       id: null,
       name: `Verify Circle ${shortRun}`,
       slug: `verify-${shortRun}-circle`,
+    },
+    ownerPost: {
+      id: null,
+      title: `Verify owner post ${shortRun}`,
+      body: `Private post published by owner before approval in run ${shortRun}.`,
     },
     post: {
       id: null,
