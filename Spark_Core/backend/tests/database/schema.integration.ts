@@ -4867,21 +4867,21 @@ describe("IANA time zone lookup", () => {
   it("matches pg_catalog.pg_timezone_names without scanning it at runtime", async () => {
     await owner.query("SET ROLE spark_owner");
 
+    // Read pg_catalog.pg_timezone_names once and keep it in memory (it scans tzdata files from disk on every query).
+    const allZones = (await owner.query<{ name: string }>("SELECT name FROM pg_catalog.pg_timezone_names")).rows.map((r) => r.name);
+    const zoneSet = new Set(allZones);
+    expect(allZones.length).toBeGreaterThan(0);
+
     // Table must exist, be populated identically to pg_timezone_names, and enforce FORCE RLS read-only access.
-    const diff = (await owner.query(`
-      SELECT
-        (SELECT count(*)::int FROM (SELECT name FROM pg_catalog.pg_timezone_names EXCEPT SELECT name FROM ${table("iana_timezones")}) m) AS missing_from_table,
-        (SELECT count(*)::int FROM (SELECT name FROM ${table("iana_timezones")} EXCEPT SELECT name FROM pg_catalog.pg_timezone_names) e) AS extra_in_table,
-        (SELECT count(*)::int FROM pg_catalog.pg_timezone_names) AS pg_count
-    `)).rows[0];
-    expect(diff.missing_from_table).toBe(0);
-    expect(diff.extra_in_table).toBe(0);
-    expect(diff.pg_count).toBeGreaterThan(0);
+    const tableZones = (await owner.query<{ name: string }>(`SELECT name FROM ${table("iana_timezones")}`)).rows.map((r) => r.name);
+    const tableSet = new Set(tableZones);
+    expect(allZones.filter((name) => !tableSet.has(name))).toEqual([]);
+    expect(tableZones.filter((name) => !zoneSet.has(name))).toEqual([]);
 
     // Every zone in pg_catalog.pg_timezone_names must pass valid_timezone.
-    const validMismatch = (await owner.query(`
-      SELECT name FROM pg_catalog.pg_timezone_names WHERE NOT ${fn("valid_timezone")}(name)
-    `)).rows;
+    const validMismatch = (await owner.query<{ name: string }>(`
+      SELECT name FROM unnest($1::text[]) AS name WHERE NOT ${fn("valid_timezone")}(name)
+    `, [allZones])).rows;
     expect(validMismatch).toEqual([]);
 
     // Edge cases covering casing, abbreviations, POSIX strings, whitespace, empty, and NULL.
@@ -4916,10 +4916,7 @@ describe("IANA time zone lookup", () => {
     ];
     const refByZone = new Map<string | null, boolean>();
     for (const [zone, expected] of cases) {
-      const ref = (await owner.query(
-        "SELECT ($1::text IS NOT NULL AND EXISTS (SELECT 1 FROM pg_catalog.pg_timezone_names WHERE name = $1::text)) AS ok",
-        [zone],
-      )).rows[0].ok as boolean;
+      const ref = zone !== null && zoneSet.has(zone);
       refByZone.set(zone, ref);
       if (expected !== null) expect({ zone, ref }).toEqual({ zone, ref: expected });
       const actual = (await owner.query(`SELECT ${fn("valid_timezone")}($1::text) AS ok`, [zone])).rows[0].ok as boolean;
@@ -4930,7 +4927,6 @@ describe("IANA time zone lookup", () => {
     // and match pg_timezone_names across every known zone and edge case.
     const lookupSql = TIMEZONE_LOOKUP_SQL.replace(/\bspark\./gu, `"${namespace}".`);
     expect(lookupSql).not.toMatch(/pg_timezone_names/i);
-    const allZones = (await owner.query<{ name: string }>("SELECT name FROM pg_catalog.pg_timezone_names")).rows.map((r) => r.name);
     const appVisible = (await runtime.query<{ name: string }>(`SELECT name FROM ${table("iana_timezones")}`)).rows.map((r) => r.name);
     expect(appVisible.length).toBe(allZones.length);
     for (const [zone] of cases) {
