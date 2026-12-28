@@ -6,6 +6,7 @@ export function formatCount(value: number): string {
   return Math.abs(value) >= 10_000 ? compact.format(value) : whole.format(value);
 }
 
+/** A ratio as a percentage: 0.25 becomes "25%". */
 export function formatPercent(ratio: number, digits = 0): string {
   return `${(ratio * 100).toFixed(digits)}%`;
 }
