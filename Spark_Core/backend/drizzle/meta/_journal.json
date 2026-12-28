@@ -316,6 +316,13 @@
       "when": 1793420400000,
       "tag": "0044_oauth_identities",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1793506800000,
+      "tag": "0045_iana_timezones",
+      "breakpoints": true
     }
   ]
 }

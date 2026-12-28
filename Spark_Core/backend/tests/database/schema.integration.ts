@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { applyMigrations, localConnection } from "../../scripts/database-support.js";
 import { hashPassword } from "../../src/infrastructure/database/password.js";
 import { DETAIL_BY_SLUG_SQL } from "../../src/routes/communities/discovery.js";
-import { DEADLINES_SQL } from "../../src/routes/workspace/schedule.js";
+import { DEADLINES_SQL, TIMEZONE_LOOKUP_SQL } from "../../src/routes/workspace/schedule.js";
 
 const namespace = `spark_test_${randomUUID().replaceAll("-", "")}`;
 const journal = `${namespace}_journal`;
@@ -528,9 +528,9 @@ afterAll(async () => {
 });
 
 describe("Local PostgreSQL schema", () => {
-  it("migrates 66 tables with FORCE RLS and a non-login owner", async () => {
+  it("migrates 67 tables with FORCE RLS and a non-login owner", async () => {
     const result = await owner.query("SELECT count(*)::integer AS count,bool_and(c.relrowsecurity AND c.relforcerowsecurity AND pg_get_userbyid(c.relowner)='spark_owner') AS secured FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=$1 AND c.relkind='r'", [namespace]);
-    expect(result.rows[0]).toEqual({ count:66, secured:true });
+    expect(result.rows[0]).toEqual({ count:67, secured:true });
     const roles = await owner.query("SELECT rolname,rolsuper,rolbypassrls,rolcanlogin FROM pg_roles WHERE rolname IN ('spark_owner','spark_app') ORDER BY rolname");
     expect(roles.rows).toEqual([{rolname:"spark_app",rolsuper:false,rolbypassrls:false,rolcanlogin:true},{rolname:"spark_owner",rolsuper:false,rolbypassrls:false,rolcanlogin:false}]);
   });
@@ -4860,6 +4860,167 @@ describe("Schedule writes", () => {
     // Timezone names must exist in the server's zone list.
     expect((await owner.query(`SELECT ${fn("valid_timezone")}('Europe/Berlin') AS ok, ${fn("valid_timezone")}('Mars/Base') AS bad, ${fn("valid_timezone")}(NULL) AS missing, ${fn("valid_timezone")}('') AS blank`)).rows[0])
       .toEqual({ ok: true, bad: false, missing: false, blank: false });
+  });
+});
+
+describe("IANA time zone lookup", () => {
+  it("matches pg_catalog.pg_timezone_names without scanning it at runtime", async () => {
+    await owner.query("SET ROLE spark_owner");
+
+    // Table must exist, be populated identically to pg_timezone_names, and enforce FORCE RLS read-only access.
+    const diff = (await owner.query(`
+      SELECT
+        (SELECT count(*)::int FROM (SELECT name FROM pg_catalog.pg_timezone_names EXCEPT SELECT name FROM ${table("iana_timezones")}) m) AS missing_from_table,
+        (SELECT count(*)::int FROM (SELECT name FROM ${table("iana_timezones")} EXCEPT SELECT name FROM pg_catalog.pg_timezone_names) e) AS extra_in_table,
+        (SELECT count(*)::int FROM pg_catalog.pg_timezone_names) AS pg_count
+    `)).rows[0];
+    expect(diff.missing_from_table).toBe(0);
+    expect(diff.extra_in_table).toBe(0);
+    expect(diff.pg_count).toBeGreaterThan(0);
+
+    // Every zone in pg_catalog.pg_timezone_names must pass valid_timezone.
+    const validMismatch = (await owner.query(`
+      SELECT name FROM pg_catalog.pg_timezone_names WHERE NOT ${fn("valid_timezone")}(name)
+    `)).rows;
+    expect(validMismatch).toEqual([]);
+
+    // Edge cases covering casing, abbreviations, POSIX strings, whitespace, empty, and NULL.
+    const cases: Array<[string | null, boolean | null]> = [
+      ["UTC", true],
+      ["utc", false],
+      ["Asia/Ho_Chi_Minh", true],
+      ["asia/ho_chi_minh", false],
+      ["Europe/Berlin", true],
+      ["europe/berlin", false],
+      ["EST", true],
+      ["est", false],
+      ["EST5EDT", true],
+      ["GMT", true],
+      ["CET", true],
+      ["US/Eastern", true],
+      ["Etc/GMT+3", true],
+      ["Etc/GMT+0", true],
+      ["PDT", false],
+      ["Foo+3", false],
+      ["Bar-5:30", false],
+      ["UTC+0", false],
+      ["UTC+3", false],
+      ["POSIX/UTC", false],
+      ["Mars/Base", false],
+      ["UTC ", false],
+      [" UTC", false],
+      ["", false],
+      [null, false],
+    ];
+    for (const [zone, expected] of cases) {
+      const ref = (await owner.query(
+        "SELECT ($1::text IS NOT NULL AND EXISTS (SELECT 1 FROM pg_catalog.pg_timezone_names WHERE name = $1::text)) AS ok",
+        [zone],
+      )).rows[0].ok as boolean;
+      expect({ zone, ref }).toEqual({ zone, ref: expected });
+      const actual = (await owner.query(`SELECT ${fn("valid_timezone")}($1::text) AS ok`, [zone])).rows[0].ok as boolean;
+      expect({ zone, actual }).toEqual({ zone, actual: ref });
+    }
+
+    // Runtime route lookup SQL must run as spark_app (exercises the iana_timezones_read RLS policy)
+    // and match pg_timezone_names across every known zone and edge case.
+    const lookupSql = TIMEZONE_LOOKUP_SQL.replace(/\bspark\./gu, `"${namespace}".`);
+    expect(lookupSql).not.toMatch(/pg_timezone_names/i);
+    const allZones = (await owner.query<{ name: string }>("SELECT name FROM pg_catalog.pg_timezone_names")).rows.map((r) => r.name);
+    const appVisible = (await runtime.query<{ name: string }>(`SELECT name FROM ${table("iana_timezones")}`)).rows.map((r) => r.name);
+    expect(appVisible.length).toBe(allZones.length);
+    for (const [zone, expected] of cases) {
+      const found = (await runtime.query<{ name: string }>(lookupSql, [zone])).rows;
+      expect({ zone, found: found.map((r) => r.name) }).toEqual({ zone, found: expected ? [zone] : [] });
+    }
+    const appLookupDiff = (await runtime.query<{ missing: number }>(`
+      SELECT count(*)::int AS missing
+      FROM (SELECT unnest($1::text[]) AS name) z
+      WHERE NOT EXISTS (SELECT 1 FROM ${table("iana_timezones")} t WHERE t.name = z.name)
+    `, [allZones])).rows[0].missing;
+    expect(appLookupDiff).toBe(0);
+
+    // Trigger validate_timezone on spark.users (INSERT and UPDATE) and spark.calendar_events (INSERT and UPDATE)
+    // must agree with valid_timezone (23514 on invalid).
+    for (const [zone, expected] of [["UTC", true], ["EST", true], ["utc", false], ["est", false], ["Foo+3", false], ["PDT", false], ["", false], [null, false]] as const) {
+      await rollback(async () => {
+        const id = randomUUID();
+        const insert = () => owner.query(`INSERT INTO ${table("users")} (id, display_name, timezone) VALUES ($1, 'TZ Test', $2)`, [id, zone]);
+        if (expected) {
+          await insert();
+          expect((await owner.query(`SELECT timezone FROM ${table("users")} WHERE id = $1`, [id])).rows[0].timezone).toBe(zone);
+        } else {
+          await expect(insert()).rejects.toMatchObject({ code: "23514", message: "Invalid IANA timezone" });
+        }
+      });
+      await rollback(async () => {
+        const update = () => owner.query(`UPDATE ${table("users")} SET timezone = $2 WHERE id = $1`, [userA, zone]);
+        if (expected) {
+          await update();
+          expect((await owner.query(`SELECT timezone FROM ${table("users")} WHERE id = $1`, [userA])).rows[0].timezone).toBe(zone);
+        } else {
+          await expect(update()).rejects.toMatchObject({ code: "23514", message: "Invalid IANA timezone" });
+        }
+      });
+      await rollback(async () => {
+        const eventId = randomUUID();
+        const insertEvent = () => owner.query(
+          `INSERT INTO ${table("calendar_events")} (id, tenant_id, title, organizer_user_id, starts_at, ends_at, timezone) VALUES ($1, $2, 'TZ Event', $3, '2026-12-01T10:00:00Z', '2026-12-01T11:00:00Z', $4)`,
+          [eventId, tenantA, userA, zone],
+        );
+        if (expected) {
+          await insertEvent();
+          expect((await owner.query(`SELECT timezone FROM ${table("calendar_events")} WHERE id = $1`, [eventId])).rows[0].timezone).toBe(zone);
+        } else {
+          await expect(insertEvent()).rejects.toMatchObject({ code: "23514", message: "Invalid IANA timezone" });
+        }
+      });
+    }
+    await rollback(async () => {
+      const eventId = randomUUID();
+      await owner.query(
+        `INSERT INTO ${table("calendar_events")} (id, tenant_id, title, organizer_user_id, starts_at, ends_at, timezone) VALUES ($1, $2, 'TZ Event', $3, '2026-12-01T10:00:00Z', '2026-12-01T11:00:00Z', 'UTC')`,
+        [eventId, tenantA, userA],
+      );
+      await owner.query(`UPDATE ${table("calendar_events")} SET timezone = 'EST', version = version + 1 WHERE id = $1`, [eventId]);
+      expect((await owner.query(`SELECT timezone FROM ${table("calendar_events")} WHERE id = $1`, [eventId])).rows[0].timezone).toBe("EST");
+      await expect(owner.query(`UPDATE ${table("calendar_events")} SET timezone = 'utc', version = version + 1 WHERE id = $1`, [eventId]))
+        .rejects.toMatchObject({ code: "23514", message: "Invalid IANA timezone" });
+    });
+
+    // Runtime functions must not scan pg_timezone_names.
+    const defs = (await owner.query(`
+      SELECT p.proname, pg_get_functiondef(p.oid) AS def
+      FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname = $1 AND p.proname IN ('valid_timezone', 'validate_timezone')
+      ORDER BY p.proname
+    `, [namespace])).rows;
+    expect(defs.map((r) => r.proname)).toEqual(["valid_timezone", "validate_timezone"]);
+    for (const row of defs) {
+      expect({ name: row.proname, scansCatalog: /pg_timezone_names/i.test(row.def) }).toEqual({ name: row.proname, scansCatalog: false });
+    }
+
+    // RLS and least-privilege checks on spark.iana_timezones.
+    const rls = (await owner.query(
+      "SELECT relrowsecurity, relforcerowsecurity, pg_get_userbyid(relowner) AS owner FROM pg_class WHERE oid = $1::regclass",
+      [table("iana_timezones")],
+    )).rows[0];
+    expect(rls).toEqual({ relrowsecurity: true, relforcerowsecurity: true, owner: "spark_owner" });
+    expect((await owner.query("SELECT has_table_privilege('spark_app', $1, 'SELECT') AS allowed", [table("iana_timezones")])).rows[0].allowed).toBe(true);
+    for (const privilege of ["INSERT", "UPDATE", "DELETE", "TRUNCATE"]) {
+      expect((await owner.query("SELECT has_table_privilege('spark_app', $1, $2) AS allowed", [table("iana_timezones"), privilege])).rows[0].allowed).toBe(false);
+    }
+    for (const role of ["spark_auth", "spark_worker"]) {
+      for (const privilege of ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE"]) {
+        expect((await owner.query("SELECT has_table_privilege($1, $2, $3) AS allowed", [role, table("iana_timezones"), privilege])).rows[0].allowed).toBe(false);
+      }
+    }
+    const publicPrivileges = (await owner.query(`
+      SELECT acl.privilege_type
+      FROM pg_class c, aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) acl
+      WHERE c.oid = $1::regclass AND acl.grantee = 0
+    `, [table("iana_timezones")])).rows;
+    expect(publicPrivileges).toEqual([]);
   });
 });
 

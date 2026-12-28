@@ -320,6 +320,8 @@ export function registerScheduleRoutes(app: FastifyInstance, guard: MemberGuard)
   registerEventRoutes(app, guard);
 }
 
+export const TIMEZONE_LOOKUP_SQL = "SELECT z.name FROM spark.iana_timezones z WHERE z.name = $1";
+
 /** A deadline is inside the range when its calendar date, read in tz ($4), falls on a local day the range ($2 to $3) touches. */
 const inRange = (column: string) => `${column} >= ($2::timestamptz AT TIME ZONE $4)::date
   AND ${column} <= (($3::timestamptz - interval '1 millisecond') AT TIME ZONE $4)::date`;
@@ -379,7 +381,7 @@ function registerCalendarRoute(app: FastifyInstance, guard: MemberGuard): void {
         );
         const tenantId = workspace.rows[0]?.id;
         if (!tenantId) return { kind: "workspace" as const };
-        const zone = await client.query<{ name: string }>("SELECT z.name FROM pg_catalog.pg_timezone_names z WHERE z.name = $1", [request.query.tz]);
+        const zone = await client.query<{ name: string }>(TIMEZONE_LOOKUP_SQL, [request.query.tz]);
         const tz = zone.rows[0]?.name;
         if (!tz) return { kind: "zone" as const };
 
