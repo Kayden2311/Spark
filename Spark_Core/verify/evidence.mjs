@@ -4,6 +4,34 @@ import path from "node:path";
 const SENSITIVE_KEY = /(password|token|secret|cookie|authorization|api_?key|csrf|hash)/i;
 const SENSITIVE_QUERY_KEY = /(password|token|secret|cookie|authorization|api_?key|csrf|hash|^code$)/i;
 const HEX_TOKEN = /(?<![0-9a-f])[0-9a-f]{40,}(?![0-9a-f])/gi;
+const JSON_SECRET_PAIR = /("(?:[^"\\]*(?:password|token|secret|cookie|authorization|api_?key|csrf|hash)[^"\\]*)"\s*:\s*)"(?:\\.|[^"\\])*"/gi;
+const HEADER_SECRET = /(\b(?:authorization|cookie|set-cookie|x-api-key|x-csrf-token)\s*:\s*)[^\r\n]+/gi;
+const QUERY_OR_FORM_SECRET = /((?:^|[?&;\s"'])(?:access_token|refresh_token|session_token|invitation_token|token|password|passwd|secret|code|api_?key|csrf|cookie|hash)=)[^&\s"'<>]+/gi;
+const URI_CREDENTIALS = /((?:https?|postgres(?:ql)?|redis|smtp):\/\/[^:/@\s]+:)[^@\s]+(@)/gi;
+
+function redactText(value) {
+  return value
+    .replace(URI_CREDENTIALS, "$1[redacted]$2")
+    .replace(JSON_SECRET_PAIR, '$1"[redacted]"')
+    .replace(HEADER_SECRET, "$1[redacted]")
+    .replace(/(#token=)[^&\s"'<>]+/gi, "$1[redacted]")
+    .replace(QUERY_OR_FORM_SECRET, "$1[redacted]")
+    .replace(/((?:Bearer|Basic)\s+)[^\s"'<>]+/gi, "$1[redacted]")
+    .replace(HEX_TOKEN, "[redacted]");
+}
+
+export function redactLogLine(line) {
+  const raw = String(line);
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+    try {
+      return JSON.stringify(redactValue(JSON.parse(trimmed)));
+    } catch {
+      // Fall through to text redaction for non-JSON lines that happen to start/end with braces.
+    }
+  }
+  return redactText(raw);
+}
 
 export function redactUrl(raw) {
   try {
@@ -14,21 +42,14 @@ export function redactUrl(raw) {
     }
     return `${url.pathname}${url.search}${url.hash}`;
   } catch {
-    return raw
-      .replace(/#.*$/u, "#[redacted]")
-      .replace(/([?&](?:token|access_token|refresh_token|secret|password|code|api_?key)=)[^&\s"'<>]+/gi, "$1[redacted]")
-      .replace(HEX_TOKEN, "[redacted]");
+    return redactText(raw.replace(/#.*$/u, "#[redacted]"));
   }
 }
 
 export function redactValue(value, depth = 0) {
   if (depth > 6) return "[truncated]";
   if (typeof value === "string") {
-    return value
-      .replace(/(#token=)[^&\s"'<>]+/gi, "$1[redacted]")
-      .replace(/((?:access_|refresh_|session_|invitation_)?token=)[^&\s"'<>]+/gi, "$1[redacted]")
-      .replace(/(Bearer\s+)[^\s"'<>]+/gi, "$1[redacted]")
-      .replace(HEX_TOKEN, "[redacted]");
+    return redactText(value);
   }
   if (Array.isArray(value)) {
     return value.slice(0, 50).map((item) => redactValue(item, depth + 1));
@@ -175,6 +196,30 @@ export class EvidenceRecorder {
     });
   }
 
+  recordServiceErrorLogs(record, rawLogsByService) {
+    const redacted = {};
+    const logsDir = path.join(this.dir, "logs");
+    mkdirSync(logsDir, { recursive: true });
+    for (const [service, entries] of Object.entries(rawLogsByService || {})) {
+      const safeService = service.replace(/[^a-z0-9_-]+/gi, "-");
+      const safeEntries = (Array.isArray(entries) ? entries : []).map((entry) => ({
+        at: entry.at,
+        stream: entry.stream,
+        text: redactLogLine(entry.text),
+      }));
+      redacted[safeService] = safeEntries;
+      const fileLines = safeEntries.map((entry) => `${entry.at} [${entry.stream}] ${entry.text}`);
+      const filename = record ? `${record.id}-${safeService}-errors.log` : `${safeService}-errors.log`;
+      writeFileSync(path.join(logsDir, filename), fileLines.length > 0 ? `${fileLines.join("\n")}\n` : "", "utf8");
+    }
+    if (record) {
+      record.serviceErrorLogs = redacted;
+    } else {
+      this.serviceErrorLogs = redacted;
+    }
+    return redacted;
+  }
+
   writeSummary(extra = {}) {
     const cleanup = extra.cleanup;
     const cleanupFailed = Boolean(
@@ -196,6 +241,7 @@ export class EvidenceRecorder {
     const summary = {
       ...this.meta,
       ...extra,
+      ...(this.serviceErrorLogs ? { serviceErrorLogs: this.serviceErrorLogs } : {}),
       evidenceDir: this.dir,
       passed,
       finishedAt: new Date().toISOString(),

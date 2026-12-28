@@ -134,6 +134,29 @@ function isRunning(child) {
   return Boolean(child && child.exitCode === null && child.signalCode === null);
 }
 
+const ERROR_LOG_SERVICES = ["auth", "api", "worker", "web"];
+const MAX_ERROR_LOG_LINES = 200;
+const ERROR_LINE_PATTERN = /(?:⨯|\b(?:error|err|fatal|panic|unhandled|exception|failed|failure|timeout|timed out|canceled|cancelled|econnrefused|enotfound|etimedout)\b|\bHTTP\s+5\d\d\b)/i;
+
+export function isErrorLogLine(line, stream) {
+  const trimmed = String(line).trim();
+  if (!trimmed) return false;
+  if (stream === "stderr") return true;
+  if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (parsed && typeof parsed === "object") {
+        if (typeof parsed.level === "number") return parsed.level >= 40;
+        if ("err" in parsed || "error" in parsed) return true;
+        return false;
+      }
+    } catch {
+      // Treat malformed JSON lines as plain text.
+    }
+  }
+  return ERROR_LINE_PATTERN.test(trimmed);
+}
+
 export class SparkRuntime {
   constructor(config, runId) {
     this.config = config;
@@ -142,7 +165,45 @@ export class SparkRuntime {
     this.redisDb = null;
     this.redisUrl = null;
     this.logs = new Map();
+    this.errorLogs = new Map(ERROR_LOG_SERVICES.map((name) => [name, []]));
+    this._pendingLines = new Map();
     this._stopPromise = null;
+  }
+
+  _recordLine(name, stream, line) {
+    if (!isErrorLogLine(line, stream)) return;
+    let bucket = this.errorLogs.get(name);
+    if (!bucket) {
+      bucket = [];
+      this.errorLogs.set(name, bucket);
+    }
+    bucket.push({ at: new Date().toISOString(), stream, text: line });
+    if (bucket.length > MAX_ERROR_LOG_LINES) bucket.shift();
+  }
+
+  _consumeChunk(name, stream, text) {
+    const key = `${name}:${stream}`;
+    const combined = (this._pendingLines.get(key) || "") + text;
+    const parts = combined.split(/\r?\n/);
+    this._pendingLines.set(key, parts.pop() || "");
+    for (const line of parts) {
+      this._recordLine(name, stream, line);
+    }
+  }
+
+  getErrorLogs() {
+    const out = {};
+    for (const name of ERROR_LOG_SERVICES) {
+      const entries = [...(this.errorLogs.get(name) || [])];
+      for (const stream of ["stdout", "stderr"]) {
+        const trailing = (this._pendingLines.get(`${name}:${stream}`) || "").trim();
+        if (trailing && isErrorLogLine(trailing, stream)) {
+          entries.push({ at: new Date().toISOString(), stream, text: trailing });
+        }
+      }
+      out[name] = entries.slice(-MAX_ERROR_LOG_LINES);
+    }
+    return out;
   }
 
   _spawn(name, args, cwd, env) {
@@ -154,13 +215,14 @@ export class SparkRuntime {
       windowsHide: true,
     });
     const buffer = [];
-    const append = (chunk) => {
+    const onData = (stream) => (chunk) => {
       const text = chunk.toString("utf8");
       buffer.push(text);
       if (buffer.length > 200) buffer.shift();
+      this._consumeChunk(name, stream, text);
     };
-    child.stdout.on("data", append);
-    child.stderr.on("data", append);
+    child.stdout.on("data", onData("stdout"));
+    child.stderr.on("data", onData("stderr"));
     this.logs.set(name, buffer);
     this.children.push({ name, child, pid: child.pid });
     return child;
