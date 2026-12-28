@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -6,6 +8,40 @@ import {
   isEligiblePullRequest,
   latestOwnerVerifiedStatus,
 } from "../../../.github/scripts/auto-merge-policy.mjs";
+
+const WORKFLOW_PATH = resolve(import.meta.dirname, "../../../.github/workflows/auto-merge.yml");
+
+function checkWorkflowConcurrency(yaml: string): string[] {
+  const errors: string[] = [];
+  if (/^concurrency:/m.test(yaml)) {
+    errors.push("concurrency must be scoped to the auto-merge job, not workflow level");
+  }
+  const jobStart = yaml.search(/^  auto-merge:\n/m);
+  if (jobStart === -1) {
+    return ["missing auto-merge job"];
+  }
+  const rest = yaml.slice(jobStart + "  auto-merge:\n".length);
+  const nextJob = rest.search(/^  [a-z0-9_-]+:/m);
+  const jobBody = nextJob === -1 ? rest : rest.slice(0, nextJob);
+  const concurrencyMatch = jobBody.match(/^    concurrency:\n((?:      .*\n?)+)/m);
+  if (!concurrencyMatch) {
+    return ["missing job-level concurrency block"];
+  }
+  const block = concurrencyMatch[1] ?? "";
+  if (!/^      group:\s*auto-merge\s*$/m.test(block)) {
+    errors.push("job concurrency must use group: auto-merge");
+  }
+  if (!/^      queue:\s*max\s*$/m.test(block)) {
+    errors.push("job concurrency must set queue: max");
+  }
+  if (/^      cancel-in-progress:\s*true\s*$/m.test(block)) {
+    errors.push("job concurrency must not set cancel-in-progress: true");
+  }
+  if (!/^      cancel-in-progress:\s*false\s*$/m.test(block)) {
+    errors.push("job concurrency must set cancel-in-progress: false");
+  }
+  return errors;
+}
 
 const OWNER = "Kayden2311";
 const REPO = "Kayden2311/Spark";
@@ -54,11 +90,39 @@ describe("classifyFiles", () => {
       { status: "modified", filename: "Spark_Core/frontend/src/app/w/[slug]/p/[key]/insights/page.tsx" },
       { status: "modified", filename: "Spark_Core/frontend/src/app/w/[slug]/schedule/schedule-view.tsx" },
       { status: "modified", filename: "Spark_Core/frontend/src/app/_ui/viz/charts.tsx" },
-      { status: "modified", filename: "Spark_Core/backend/src/routes/workspace/notifications.ts" },
+      { status: "modified", filename: "Spark_Core/backend/src/routes/workspace/methodologies.ts" },
       { status: "modified", filename: "Spark_Core/backend/src/modules/work/domain/metrics.ts" },
       { status: "added", filename: "Spark_Core/frontend/tests/board-fix.test.tsx" },
     ];
     expect(classifyFiles(files, files.length).tier).toBe("verdict");
+  });
+
+  it("moves outbox, jobs, notifications routes, components.tsx, and audited auth/delete/role files to wait", () => {
+    const movedToWait = [
+      { status: "modified", filename: "Spark_Core/backend/src/modules/outbox/dispatcher.ts" },
+      { status: "modified", filename: "Spark_Core/backend/src/modules/jobs/runner.ts" },
+      { status: "modified", filename: "Spark_Core/backend/src/modules/jobs/due-reminders.ts" },
+      { status: "modified", filename: "Spark_Core/backend/src/modules/jobs/weekly-digest.ts" },
+      { status: "modified", filename: "Spark_Core/backend/src/routes/workspace/notifications.ts" },
+      { status: "modified", filename: "Spark_Core/frontend/src/app/components.tsx" },
+      { status: "modified", filename: "Spark_Core/frontend/src/app/communities/[slug]/posts/[postId]/not-found.tsx" },
+      { status: "modified", filename: "Spark_Core/frontend/src/app/communities/[slug]/feed.tsx" },
+      { status: "modified", filename: "Spark_Core/frontend/src/app/communities/[slug]/posts/[postId]/comments.tsx" },
+      { status: "modified", filename: "Spark_Core/frontend/src/app/communities/[slug]/posts/[postId]/post-view.tsx" },
+      { status: "modified", filename: "Spark_Core/frontend/src/app/communities/[slug]/community-view.tsx" },
+      { status: "modified", filename: "Spark_Core/frontend/src/app/w/_lib/planning.ts" },
+      { status: "modified", filename: "Spark_Core/frontend/src/app/w/[slug]/projects/new/page.tsx" },
+      { status: "modified", filename: "Spark_Core/frontend/src/app/w/[slug]/communities/page.tsx" },
+      { status: "modified", filename: "Spark_Core/frontend/src/app/notifications/page.tsx" },
+      { status: "modified", filename: "Spark_Core/frontend/src/app/settings/notifications/page.tsx" },
+      { status: "modified", filename: "Spark_Core/frontend/src/app/schedule/page.tsx" },
+      { status: "modified", filename: "Spark_Core/frontend/src/app/w/[slug]/schedule/event-details.tsx" },
+      { status: "modified", filename: "Spark_Core/frontend/src/app/w/[slug]/p/[key]/backlog/page.tsx" },
+      { status: "modified", filename: "Spark_Core/frontend/src/app/w/[slug]/p/[key]/timeline/page.tsx" },
+    ];
+    for (const file of movedToWait) {
+      expect(classifyFiles([file], 1).tier, `expected wait for ${file.status} ${file.filename}`).toBe("wait");
+    }
   });
 
   it("blocks wildcard layout/template/route paths and sensitive backend files removed from the allowlist", () => {
@@ -210,5 +274,35 @@ describe("isEligiblePullRequest & decideAutoMerge", () => {
         ],
       }).action,
     ).toBe("wait");
+  });
+});
+
+describe("auto-merge workflow concurrency", () => {
+  it("keeps queue: max and cancel-in-progress: false on the auto-merge job", () => {
+    const yaml = readFileSync(WORKFLOW_PATH, "utf8").replace(/\r\n/g, "\n");
+    expect(checkWorkflowConcurrency(yaml)).toEqual([]);
+  });
+
+  it("rejects missing queue: max or cancel-in-progress: true", () => {
+    const missingQueue = [
+      "jobs:",
+      "  auto-merge:",
+      "    concurrency:",
+      "      group: auto-merge",
+      "      cancel-in-progress: false",
+      "",
+    ].join("\n");
+    expect(checkWorkflowConcurrency(missingQueue)).toContain("job concurrency must set queue: max");
+
+    const cancelTrue = [
+      "jobs:",
+      "  auto-merge:",
+      "    concurrency:",
+      "      group: auto-merge",
+      "      queue: max",
+      "      cancel-in-progress: true",
+      "",
+    ].join("\n");
+    expect(checkWorkflowConcurrency(cancelTrue)).toContain("job concurrency must not set cancel-in-progress: true");
   });
 });

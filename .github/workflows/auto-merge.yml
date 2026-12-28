@@ -22,10 +22,12 @@ jobs:
       (github.event_name == 'status' &&
        github.event.context == 'Verified' &&
        github.event.sender.login == github.repository_owner)
-    # Job-level concurrency runs after the `if:` filter so unrelated status events never cancel Verified runs,
-    # and serializes pull_request and status runs without letting one cancel a Verified=failure run.
+    # Job-level concurrency runs after the `if:` filter so unrelated status events never enter the queue,
+    # and `queue: max` queues up to 100 pending runs in order instead of GitHub's default single pending slot
+    # (which replaces an older pending Verified=failure run when another PR triggers a run).
     concurrency:
       group: auto-merge
+      queue: max
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 5

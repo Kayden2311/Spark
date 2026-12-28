@@ -26,40 +26,40 @@ const LOW_RISK_ADD_ONLY = [
 // dependencies, config files, business rules, AGENTS/CLAUDE/skills/Documents/automation,
 // deleted/renamed files, and modified tests.
 const VERDICT_ALLOWLIST = [
-  // Backend: pure domain helpers, non-invitation email templates, jobs, dispatcher, and read/utility routes.
-  // Excluded: outbox/handlers.ts (invitation token minting), email/templates/invitation.ts (role + bearer link),
+  // Backend: stateless domain helpers, non-invitation email templates, and static/utility routes.
+  // Excluded: outbox/handlers.ts & outbox/dispatcher.ts (invitation token minting/dispatch),
+  // modules/jobs/* (worker DB leases with lockToken), email/templates/invitation.ts (role + bearer link),
   // routes/communities/{comments,content,discovery,posts}.ts (deletes/viewer/moderation/role checks),
-  // and routes/workspace/{insights,issues,planning,projects,schedule}.ts (tenant SQL filters/role checks).
+  // and routes/workspace/{insights,issues,notifications,planning,projects,schedule}.ts (session/tenant/role checks).
   /^Spark_Core\/backend\/src\/modules\/communities\/domain\/catalog\.ts$/,
   /^Spark_Core\/backend\/src\/modules\/email\/layout\.ts$/,
   /^Spark_Core\/backend\/src\/modules\/email\/templates\/(?:due-reminder|format|task-assigned|weekly-digest)\.ts$/,
-  /^Spark_Core\/backend\/src\/modules\/jobs\/(?:due-reminders|runner|weekly-digest)\.ts$/,
-  /^Spark_Core\/backend\/src\/modules\/outbox\/dispatcher\.ts$/,
   /^Spark_Core\/backend\/src\/modules\/work\/domain\/(?:etag|idempotency|methodology|metrics|phases)\.ts$/,
-  /^Spark_Core\/backend\/src\/routes\/workspace\/(?:methodologies|notifications)\.ts$/,
+  /^Spark_Core\/backend\/src\/routes\/workspace\/methodologies\.ts$/,
   /^Spark_Core\/backend\/src\/routes\/(?:pagination|schemas)\.ts$/,
 
-  // Frontend: explicit allowlist of workspace project screens (no layout.tsx, no project-context.tsx, no settings/).
-  /^Spark_Core\/frontend\/src\/app\/w\/\[slug\]\/p\/\[key\]\/(?:backlog\/page|board|insights\/flow-cards|insights\/kanban-section|insights\/page|insights\/scrum-section|insights\/summary-cards|insights\/waterfall-section|move-menu|overview\/page|page|phase-plan-dialog|phase-timeline|sprint-dialogs|switch-wizard|task-drawer|timeline\/page)\.tsx$/,
-  // Frontend: explicit allowlist of workspace non-member, non-layout screens.
-  /^Spark_Core\/frontend\/src\/app\/w\/\[slug\]\/(?:insights\/page|page|projects\/new\/page|communities\/page|schedule\/event-details|schedule\/event-dialog|schedule\/page|schedule\/schedule-view)\.tsx$/,
+  // Frontend: explicit allowlist of workspace project screens (no layout.tsx, project-context.tsx, settings/, backlog/page, timeline/page).
+  /^Spark_Core\/frontend\/src\/app\/w\/\[slug\]\/p\/\[key\]\/(?:board|insights\/flow-cards|insights\/kanban-section|insights\/page|insights\/scrum-section|insights\/summary-cards|insights\/waterfall-section|move-menu|overview\/page|page|phase-plan-dialog|phase-timeline|sprint-dialogs|switch-wizard|task-drawer)\.tsx$/,
+  // Frontend: explicit allowlist of workspace non-member, non-layout screens (excludes projects/new, communities, schedule/event-details).
+  /^Spark_Core\/frontend\/src\/app\/w\/\[slug\]\/(?:insights\/page|page|schedule\/event-dialog|schedule\/page|schedule\/schedule-view)\.tsx$/,
   /^Spark_Core\/frontend\/src\/app\/w\/_components\/(?:insights\/members-card|insights\/shared|methodology-picker|modal|phase-rows-editor|splash)\.tsx$/,
-  /^Spark_Core\/frontend\/src\/app\/w\/_lib\/(?:board-moves|insights|issue-history|issues|last-workspace|methodologies|phases|planning|project-key|projects|schedule|switch|use-optimistic-board|use-workspace-data)\.ts$/,
+  // Excludes w/_lib/planning.ts (canPlan authority helper).
+  /^Spark_Core\/frontend\/src\/app\/w\/_lib\/(?:board-moves|insights|issue-history|issues|last-workspace|methodologies|phases|project-key|projects|schedule|switch|use-optimistic-board|use-workspace-data)\.ts$/,
 
-  // Frontend: explicit allowlist of community read/composer screens (no manage/, no request/, no moderation/report dialogs).
-  /^Spark_Core\/frontend\/src\/app\/communities\/\[slug\]\/(?:community-view|composer|feed|page|post-card|posts\/\[postId\]\/(?:comments|not-found|page|post-unavailable|post-view))\.tsx$/,
+  // Frontend: explicit allowlist of community read/composer components (excludes manage/, request/, not-found.tsx cookie check,
+  // community-view.tsx membership actions, feed.tsx/post-view.tsx/comments.tsx delete flows, and moderation/report dialogs).
+  /^Spark_Core\/frontend\/src\/app\/communities\/\[slug\]\/(?:composer|page|post-card|posts\/\[postId\]\/(?:page|post-unavailable))\.tsx$/,
   /^Spark_Core\/frontend\/src\/app\/communities\/_components\/(?:byline|community-fields|text-field)\.tsx$/,
   /^Spark_Core\/frontend\/src\/app\/communities\/_lib\/(?:catalog|flash|use-communities)\.ts$/,
   /^Spark_Core\/frontend\/src\/app\/communities\/(?:community-card|page|site-chrome)\.tsx$/,
   /^Spark_Core\/frontend\/src\/app\/communities\/(?:filter|format|types)\.ts$/,
 
-  // Frontend: explicit allowlist of standalone non-auth, non-admin, non-billing UI (excludes _ui/dialog.ts).
-  /^Spark_Core\/frontend\/src\/app\/(?:notifications|schedule)\/page\.tsx$/,
-  /^Spark_Core\/frontend\/src\/app\/settings\/notifications\/page\.tsx$/,
+  // Frontend: explicit allowlist of standalone non-auth, non-admin, non-billing UI
+  // (excludes components.tsx role/staff checks, notifications/schedule login redirects, and _ui/dialog.ts).
   /^Spark_Core\/frontend\/src\/app\/brand\/spark-logo\.tsx$/,
   /^Spark_Core\/frontend\/src\/app\/_ui\/(?:crumbs|font|viz\/format|viz\/index|viz\/motion|viz\/palette)\.ts$/,
   /^Spark_Core\/frontend\/src\/app\/_ui\/(?:page-header|viz\/charts|viz\/grouped-bars|viz\/scatter-plot|viz\/sparkline)\.tsx$/,
-  /^Spark_Core\/frontend\/src\/app\/(?:page|components|hero-particles|live-signal-flow|pathway-showcase|product-showcase|signal-particles|spark-wordmark-reveal|typing-heading)\.tsx$/,
+  /^Spark_Core\/frontend\/src\/app\/(?:page|hero-particles|live-signal-flow|pathway-showcase|product-showcase|signal-particles|spark-wordmark-reveal|typing-heading)\.tsx$/,
 ];
 
 function isSafeRelativePath(filename) {
