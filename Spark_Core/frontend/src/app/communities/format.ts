@@ -10,6 +10,7 @@ try {
   regionNames = null;
 }
 
+/** 950 stays "950"; 1234 becomes "1.2K". */
 export function formatCount(value: number): string {
   return compactNumber.format(value);
 }
