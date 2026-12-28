@@ -1,59 +1,57 @@
-# Turns on auto-merge for a pull request that holds only low-risk files; see Documents/automation/pull-requests.md.
-# GitHub still merges it only after the required checks passed. Nothing from the pull request is checked out or run.
+# Turns on auto-merge for low-risk PRs and allowlisted app code verified by a second agent;
+# see Documents/automation/pull-requests.md. GitHub still merges only after required checks pass.
+# Nothing from the pull request is checked out or run; all PR inputs arrive via env variables.
 name: Auto-merge
 
 on:
   pull_request:
     types: [opened, reopened, ready_for_review, synchronize]
+  status:
 
 permissions: {}
-
-concurrency:
-  group: auto-merge-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
 
 jobs:
   auto-merge:
     name: Auto-merge
     if: >-
-      github.event.pull_request.user.login == github.repository_owner &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.base.ref == github.event.repository.default_branch &&
-      !github.event.pull_request.draft
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.user.login == github.repository_owner &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.base.ref == github.event.repository.default_branch &&
+       !github.event.pull_request.draft) ||
+      (github.event_name == 'status' &&
+       github.event.context == 'Verified' &&
+       github.event.sender.login == github.repository_owner)
+    # Job-level concurrency runs after the `if:` filter so unrelated status events never enter the queue,
+    # and `queue: max` queues up to 100 pending runs in order instead of GitHub's default single pending slot
+    # (which replaces an older pending Verified=failure run when another PR triggers a run).
+    concurrency:
+      group: auto-merge
+      queue: max
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: write
       pull-requests: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      NUMBER: ${{ github.event.pull_request.number }}
-      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-      OWNER: ${{ github.repository_owner }}
-      CHANGED: ${{ github.event.pull_request.changed_files }}
-      # Every file that is not on this list waits for a person: deleted and renamed files, changed tests, all code.
-      WAITING: >-
-        .[] | select((
-        ((.status == "added" or .status == "modified") and
-        (.filename | test("^(Documents/(product|plans)/[^\\n]+\\.md|Spark_Core/frontend/src/[^\\n]+\\.css)$"))) or
-        (.status == "added" and
-        (.filename | test("^Spark_Core/(backend|frontend)/tests/[^\\n]+\\.test\\.tsx?$")))
-        ) | not) | .filename
+      statuses: read
     steps:
-      - run: |
-          # First undo what an earlier run turned on, so that a failure below leaves the pull request waiting.
-          # What the owner turned on stays.
-          by="$(gh pr view "$NUMBER" --json autoMergeRequest --jq '.autoMergeRequest.enabledBy.login // ""')"
-          if [ -n "$by" ] && [ "$by" != "$OWNER" ]; then gh pr merge "$NUMBER" --disable-auto; fi
-
-          waiting="$(gh api --paginate "repos/$GH_REPO/pulls/$NUMBER/files?per_page=100" --jq "$WAITING")"
-          # GitHub lists at most 3000 files, so a very large pull request could hide one.
-          if [ "$CHANGED" -eq 0 ] || [ "$CHANGED" -gt 1000 ]; then waiting="the number of files: $CHANGED"; fi
-          if [ -n "$waiting" ]; then
-            echo "Waits for a person because of:"
-            sed 's/^/- /' <<< "$waiting"
-          else
-            gh pr merge "$NUMBER" --squash --auto --match-head-commit "$HEAD_SHA"
-            echo "Only low-risk files: merges when the required checks pass."
-          fi
+      - name: Checkout policy script from default branch only
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Evaluate auto-merge policy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          GH_REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          STATUS_CONTEXT: ${{ github.event.context }}
+          STATUS_SENDER: ${{ github.event.sender.login }}
+          STATUS_SHA: ${{ github.event.sha }}
+        run: node .github/scripts/auto-merge-policy.mjs
