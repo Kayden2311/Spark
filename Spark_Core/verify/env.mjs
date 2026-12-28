@@ -45,7 +45,7 @@ export function parseArgs(argv) {
     else if (arg === "--browser") opts.browserPath = next().trim();
     else if (arg === "--help" || arg === "-h") {
       console.log(
-        "Usage: pnpm verify --lane <1-9> [--doctor [--expect-running]] [--journey <all|1|2|3|4|5>] [--expect-commit <sha>] [--evidence-dir <abs-path-outside-repo>] [--headed] [--browser <path>]",
+        "Usage: pnpm verify --lane <1-8> [--doctor [--expect-running]] [--journey <all|1|2|3|4|5>] [--expect-commit <sha>] [--evidence-dir <abs-path-outside-repo>] [--headed] [--browser <path>]",
       );
       process.exit(0);
     } else {
@@ -55,8 +55,9 @@ export function parseArgs(argv) {
   if (opts.expectRunning && !opts.doctor) {
     throw new Error("--expect-running can only be used together with --doctor");
   }
-  if (!Number.isInteger(opts.lane) || opts.lane < 1 || opts.lane > 9) {
-    throw new Error("Pass a lane from 1 to 9: pnpm verify --lane 3");
+  // Lane 9 would put auth on port 4190 (sieve), which Node fetch rejects as a bad port.
+  if (!Number.isInteger(opts.lane) || opts.lane < 1 || opts.lane > 8) {
+    throw new Error("Pass a lane from 1 to 8: pnpm verify --lane 3");
   }
   if (!["all", "1", "2", "3", "4", "5"].includes(opts.journey)) {
     throw new Error(`Invalid --journey value: ${opts.journey} (use all, 1, 2, 3, 4, or 5)`);

@@ -5,7 +5,7 @@ description: Drive the real Spark web app, API, auth service, background worker,
 
 # Verify Spark
 
-`verify-spark` drives the real running Spark stack through an installed Chrome or Edge browser (never downloads browsers) and stores redacted proof outside the repository. It supports any worktree lane (`1` to `9`) prepared with `node scripts/lane.mjs <n>`.
+`verify-spark` drives the real running Spark stack through an installed Chrome or Edge browser (never downloads browsers) and stores redacted proof outside the repository. It supports any worktree lane (`1` to `8`) prepared with `node scripts/lane.mjs <n>`.
 
 Read the [feature map](./features/README.md) before driving a flow.
 
@@ -25,7 +25,7 @@ pnpm verify --lane <n> --journey <1|2|3|4|5>
 
 Options:
 
-- `--lane <1-9>` (required): uses web `3000+10n`, API `4000+10n`, auth `4100+10n`. Refuses to run if any lane port is already occupied or if `.env` / `frontend/.env.local` do not match the lane.
+- `--lane <1-8>` (required): uses web `3000+10n`, API `4000+10n`, auth `4100+10n`. Lane 9 is omitted because port `4190` is refused by Node `fetch` (`bad port`). Refuses to run if any lane port is already occupied or if `.env` / `frontend/.env.local` do not match the lane.
 - `--expect-commit <sha>`: fails if `git rev-parse HEAD` does not match the expected commit.
 - `--evidence-dir <path>`: absolute output folder outside the repository (default: `<os.tmpdir()>/spark-verify/<runId>`). Any path inside the repo is refused.
 - `--headed`: shows the browser window during debugging.

@@ -17,7 +17,7 @@ Two agents that write to the same place overwrite each other. Settle these befor
 | Shared | How it stays apart | If it goes wrong |
 | --- | --- | --- |
 | Files, branch | One git worktree and one branch each | |
-| Ports, `.env`, `node_modules` | One lane each: `node scripts/lane.mjs <1-9>` | The script refuses a number that is taken |
+| Ports, `.env`, `node_modules` | One lane each: `node scripts/lane.mjs <1-8>` | The script refuses a number that is taken (lane 9 is omitted because auth port `4190` is refused by Node `fetch`) |
 | Database tests | Nothing to do: every run has its own schema and locks | |
 | Development database, Redis, Mailpit | All lanes use the same ones. Only the lead runs `db:migrate`, `db:reset:local` or a seed, from the main checkout | Nothing stops a lane that lacks the newest migration: it runs on the newer database and fails where a function changed. Merge `main` into it first |
 | Emails | Not apart: the worker of any running lane sends them, with links to its own port. To test an email, stop the other lanes | A link opens another lane; the data is the same |

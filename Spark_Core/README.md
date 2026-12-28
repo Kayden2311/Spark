@@ -97,4 +97,4 @@ These commands run the documentation check, lint, type checking, focused unit te
 
 ## More than one copy at a time
 
-`node scripts/lane.mjs <1-9>` inside a git worktree gives it its own ports and dependencies: lane 1 is web 3010, API 4010 and auth 4110. The database, Redis and Mailpit stay shared. See [several agents at once](../Documents/automation/parallel-agents.md).
+`node scripts/lane.mjs <1-8>` inside a git worktree gives it its own ports and dependencies: lane 1 is web 3010, API 4010 and auth 4110 (lane 9 is omitted because auth port `4190` is refused by Node `fetch`). The database, Redis and Mailpit stay shared. See [several agents at once](../Documents/automation/parallel-agents.md).
