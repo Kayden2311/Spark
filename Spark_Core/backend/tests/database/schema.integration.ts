@@ -4885,6 +4885,8 @@ describe("IANA time zone lookup", () => {
     expect(validMismatch).toEqual([]);
 
     // Edge cases covering casing, abbreviations, POSIX strings, whitespace, empty, and NULL.
+    // Legacy links such as EST, EST5EDT, GMT, CET, US/Eastern, and Etc/GMT+* depend on the OS tzdata package
+    // (for example Ubuntu CI omits tzdata-legacy), so null marks candidates verified purely against pg_timezone_names.
     const cases: Array<[string | null, boolean | null]> = [
       ["UTC", true],
       ["utc", false],
@@ -4892,14 +4894,14 @@ describe("IANA time zone lookup", () => {
       ["asia/ho_chi_minh", false],
       ["Europe/Berlin", true],
       ["europe/berlin", false],
-      ["EST", true],
+      ["EST", null],
       ["est", false],
-      ["EST5EDT", true],
-      ["GMT", true],
-      ["CET", true],
-      ["US/Eastern", true],
-      ["Etc/GMT+3", true],
-      ["Etc/GMT+0", true],
+      ["EST5EDT", null],
+      ["GMT", null],
+      ["CET", null],
+      ["US/Eastern", null],
+      ["Etc/GMT+3", null],
+      ["Etc/GMT+0", null],
       ["PDT", false],
       ["Foo+3", false],
       ["Bar-5:30", false],
@@ -4912,12 +4914,14 @@ describe("IANA time zone lookup", () => {
       ["", false],
       [null, false],
     ];
+    const refByZone = new Map<string | null, boolean>();
     for (const [zone, expected] of cases) {
       const ref = (await owner.query(
         "SELECT ($1::text IS NOT NULL AND EXISTS (SELECT 1 FROM pg_catalog.pg_timezone_names WHERE name = $1::text)) AS ok",
         [zone],
       )).rows[0].ok as boolean;
-      expect({ zone, ref }).toEqual({ zone, ref: expected });
+      refByZone.set(zone, ref);
+      if (expected !== null) expect({ zone, ref }).toEqual({ zone, ref: expected });
       const actual = (await owner.query(`SELECT ${fn("valid_timezone")}($1::text) AS ok`, [zone])).rows[0].ok as boolean;
       expect({ zone, actual }).toEqual({ zone, actual: ref });
     }
@@ -4929,9 +4933,9 @@ describe("IANA time zone lookup", () => {
     const allZones = (await owner.query<{ name: string }>("SELECT name FROM pg_catalog.pg_timezone_names")).rows.map((r) => r.name);
     const appVisible = (await runtime.query<{ name: string }>(`SELECT name FROM ${table("iana_timezones")}`)).rows.map((r) => r.name);
     expect(appVisible.length).toBe(allZones.length);
-    for (const [zone, expected] of cases) {
+    for (const [zone] of cases) {
       const found = (await runtime.query<{ name: string }>(lookupSql, [zone])).rows;
-      expect({ zone, found: found.map((r) => r.name) }).toEqual({ zone, found: expected ? [zone] : [] });
+      expect({ zone, found: found.map((r) => r.name) }).toEqual({ zone, found: refByZone.get(zone) ? [zone] : [] });
     }
     const appLookupDiff = (await runtime.query<{ missing: number }>(`
       SELECT count(*)::int AS missing
@@ -4941,8 +4945,9 @@ describe("IANA time zone lookup", () => {
     expect(appLookupDiff).toBe(0);
 
     // Trigger validate_timezone on spark.users (INSERT and UPDATE) and spark.calendar_events (INSERT and UPDATE)
-    // must agree with valid_timezone (23514 on invalid).
-    for (const [zone, expected] of [["UTC", true], ["EST", true], ["utc", false], ["est", false], ["Foo+3", false], ["PDT", false], ["", false], [null, false]] as const) {
+    // must agree with pg_timezone_names / valid_timezone (23514 on invalid).
+    for (const zone of ["UTC", "Asia/Ho_Chi_Minh", "EST", "utc", "est", "Foo+3", "PDT", "", null] as const) {
+      const expected = refByZone.get(zone) ?? false;
       await rollback(async () => {
         const id = randomUUID();
         const insert = () => owner.query(`INSERT INTO ${table("users")} (id, display_name, timezone) VALUES ($1, 'TZ Test', $2)`, [id, zone]);
@@ -4982,8 +4987,8 @@ describe("IANA time zone lookup", () => {
         `INSERT INTO ${table("calendar_events")} (id, tenant_id, title, organizer_user_id, starts_at, ends_at, timezone) VALUES ($1, $2, 'TZ Event', $3, '2026-12-01T10:00:00Z', '2026-12-01T11:00:00Z', 'UTC')`,
         [eventId, tenantA, userA],
       );
-      await owner.query(`UPDATE ${table("calendar_events")} SET timezone = 'EST', version = version + 1 WHERE id = $1`, [eventId]);
-      expect((await owner.query(`SELECT timezone FROM ${table("calendar_events")} WHERE id = $1`, [eventId])).rows[0].timezone).toBe("EST");
+      await owner.query(`UPDATE ${table("calendar_events")} SET timezone = 'Asia/Ho_Chi_Minh', version = version + 1 WHERE id = $1`, [eventId]);
+      expect((await owner.query(`SELECT timezone FROM ${table("calendar_events")} WHERE id = $1`, [eventId])).rows[0].timezone).toBe("Asia/Ho_Chi_Minh");
       await expect(owner.query(`UPDATE ${table("calendar_events")} SET timezone = 'utc', version = version + 1 WHERE id = $1`, [eventId]))
         .rejects.toMatchObject({ code: "23514", message: "Invalid IANA timezone" });
     });
