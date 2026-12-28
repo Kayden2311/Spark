@@ -25,7 +25,7 @@ For work of more than one step, use `kayden-mode` (`.agents/skills/kayden-mode/S
 
 Harness adapters live in `.agents/docs/harness/`: `antigravity.md`, `claude-code.md`, `codex.md`, `hermes.md`, and `spark.md`.
 
-**What this does and does not give.** Every tool gets the same rules, and nothing reaches `main` with a red check. Models still differ in judgment: one may need more attempts, or miss what no check covers. The entries marked "Review" in `AGENTS.md` are where that matters, so look there first, and let a second tool review a high-risk change.
+**What this does and does not give.** Every tool gets the same rules, and nothing reaches `main` with a red check. [How the AI tools compare](agent-parity.md) records what Antigravity and Claude Code did with the same prompts. Models still differ in judgment: one may need more attempts, or miss what no check covers. The entries marked "Review" in `AGENTS.md` are where that matters, so look there first, and let a second tool review a high-risk change.
 
 Everything else named here (the rest of `.agents/` and `.claude/`, `.codex/`, `skills-lock.json`, `installed-skills.json`) is ignored by git. It exists only on the computer of whoever installed it, and a fresh clone does not have it. A Markdown file in `.agents/rules` needs a `trigger` in its frontmatter, or Antigravity leaves it out without saying so.
 
