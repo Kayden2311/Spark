@@ -1,5 +1,5 @@
 // Gives a git worktree its own ports and dependencies, so several people or agents can run Spark on one computer.
-// Run inside the worktree, from Spark_Core: node scripts/lane.mjs <1-9>. The main checkout keeps ports 3000, 4000 and 4100.
+// Run inside the worktree, from Spark_Core: node scripts/lane.mjs <1-8>. The main checkout keeps ports 3000, 4000 and 4100.
 // Running it again changes the ports only; other settings of the lane stay.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
@@ -17,7 +17,8 @@ const stop = (message) => {
 };
 
 const lane = Number(process.argv[2]);
-if (!Number.isInteger(lane) || lane < 1 || lane > 9) stop("Give the lane a number from 1 to 9: node scripts/lane.mjs 1");
+// Lane 9 would put auth on port 4190 (sieve), which Node fetch rejects as a bad port.
+if (!Number.isInteger(lane) || lane < 1 || lane > 8) stop("Give the lane a number from 1 to 8: node scripts/lane.mjs 1");
 const shared = real(resolve(core, git("rev-parse", "--git-common-dir")));
 const main = dirname(shared);
 if (shared === real(resolve(core, git("rev-parse", "--git-dir")))) stop("This is the main checkout. Create a worktree first: git worktree add ../Spark-lane-1 -b <branch> origin/main");

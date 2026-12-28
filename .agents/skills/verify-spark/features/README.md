@@ -4,7 +4,7 @@ This directory is the maintained source for verifying user-facing behavior in Sp
 
 ## Baseline preconditions
 
-- Run inside a lane-configured worktree (`node scripts/lane.mjs <n>`, `n` from `1` to `9`).
+- Run inside a lane-configured worktree (`node scripts/lane.mjs <n>`, `n` from `1` to `8`).
 - Keep PostgreSQL migrations current (`Spark_Core/backend/drizzle/`), Redis running with at least one empty DB in `1..15`, Mailpit listening on `http://127.0.0.1:8025`, and `admin@spark.app` seeded.
 - Leave the lane's ports (`3000+10n`, `4000+10n`, `4100+10n`) free before running `pnpm verify --lane <n>`.
 - Never drive an instance started by someone else. Run `pnpm verify --lane <n> --doctor` first if anything looks off.
