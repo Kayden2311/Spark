@@ -39,6 +39,7 @@ export function KpiStrip({ summary }: { summary: Query<InsightSummary> }) {
         <span className="wsInsightsKpiLabel">Done</span>
         <strong>{percentText(data.donePercent)}</strong>
         <span className="wsInsightsKpiNote">{formatCount(data.done)} of {formatCount(data.total)} {unit}</span>
+        {plan.kind === "sprint" && plan.label && <span className="wsInsightsKpiNote">{plan.label} only</span>}
       </li>
       <li>
         <span className="wsInsightsKpiLabel">Plan</span>
