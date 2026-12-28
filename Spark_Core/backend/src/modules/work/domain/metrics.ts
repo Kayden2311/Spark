@@ -71,11 +71,11 @@ export function planStatus(donePercent: number, plan: number | null): PlanStatus
   return "behind";
 }
 
-/** Rate is the mean of the daily values given; the date is today + ceil(remaining / rate). */
-export function forecast(remaining: number, throughputLast14: number[], today: string): { ratePerDay: number; date: string | null } {
+/** Rate is the mean of the daily values given; the date is today + ceil(remaining / rate), or null when remaining is 0 but open tasks remain. */
+export function forecast(remaining: number, throughputLast14: number[], today: string, openCount = 0): { ratePerDay: number; date: string | null } {
   const sum = throughputLast14.reduce((acc, value) => acc + value, 0);
   const ratePerDay = throughputLast14.length === 0 ? 0 : sum / throughputLast14.length;
-  if (remaining <= 0) return { ratePerDay, date: today };
+  if (remaining <= 0) return { ratePerDay, date: openCount > 0 ? null : today };
   if (ratePerDay <= 0) return { ratePerDay, date: null };
   return { ratePerDay, date: addDays(today, Math.ceil(remaining / ratePerDay)) };
 }

@@ -12,6 +12,11 @@ import { StatusPill, type InsightQuery as Query } from "../../../../_components/
 const PLAN_COLOR = VIZ.orange;
 const DONE_COLOR = VIZ.blue;
 
+function unestimatedNote(unit: string, count: number): string | null {
+  if (unit !== "points" || count <= 0) return null;
+  return `${formatCount(count)} ${count === 1 ? "task" : "tasks"} without points`;
+}
+
 /** Done %, plan %, status, forecast and overdue count, from the summary. */
 export function KpiStrip({ summary }: { summary: Query<InsightSummary> }) {
   if (summary.error) {
@@ -33,12 +38,14 @@ export function KpiStrip({ summary }: { summary: Query<InsightSummary> }) {
   }
   const { plan, forecast } = data;
   const unit = unitLabel(data.unit);
+  const unestimated = unestimatedNote(data.unit, data.unestimatedCount);
   return (
     <ul aria-label="Key numbers" className="wsInsightsKpis">
       <li>
         <span className="wsInsightsKpiLabel">Done</span>
         <strong>{percentText(data.donePercent)}</strong>
         <span className="wsInsightsKpiNote">{formatCount(data.done)} of {formatCount(data.total)} {unit}</span>
+        {unestimated && <span className="wsInsightsKpiNote">{unestimated}</span>}
         {plan.kind === "sprint" && plan.label && <span className="wsInsightsKpiNote">{plan.label} only</span>}
       </li>
       <li>
@@ -69,6 +76,12 @@ export function KpiStrip({ summary }: { summary: Query<InsightSummary> }) {
 export function PlanVsDone({ summary }: { summary: Query<InsightSummary> }) {
   const data = summary.data;
   const planPercent = data?.plan.planPercent ?? null;
+  const unestimated = data ? unestimatedNote(data.unit, data.unestimatedCount) : null;
+  const subtitle = data
+    ? [`${formatCount(data.done)} of ${formatCount(data.total)} ${unitLabel(data.unit)} done`, unestimated, data.plan.label]
+      .filter(Boolean)
+      .join(" · ")
+    : undefined;
   const series = [
     { label: "Done", color: DONE_COLOR, value: data ? percentText(data.donePercent) : undefined },
     ...(planPercent === null ? [] : [{ label: "Plan by today", color: PLAN_COLOR, value: percentText(planPercent) }]),
@@ -81,7 +94,7 @@ export function PlanVsDone({ summary }: { summary: Query<InsightSummary> }) {
       legend={<ChartLegend series={series} />}
       loading={summary.loading}
       onRetry={summary.reload}
-      subtitle={data ? `${formatCount(data.done)} of ${formatCount(data.total)} ${unitLabel(data.unit)} done${data.plan.label ? ` · ${data.plan.label}` : ""}` : undefined}
+      subtitle={subtitle}
       table={data ? { columns: ["Measure", "Percent"], rows: [["Done", percentText(data.donePercent)], ["Plan by today", percentText(planPercent)]] } : undefined}
       title="Plan vs done"
     >

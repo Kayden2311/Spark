@@ -30,6 +30,10 @@ export interface InsightSummary {
   done: number;
   open: number;
   donePercent: number;
+  /** Tasks without story points in the same scope as `total` (active sprint for Scrum, else whole project). */
+  unestimatedCount: number;
+  /** Open tasks (not in a done category) in the same scope as `total`. */
+  openCount: number;
   plan: {
     kind: "sprint" | "project" | null;
     label: string | null;
