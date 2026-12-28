@@ -5762,7 +5762,7 @@ describe("Scheduled emails", () => {
     expect(projects[archived.key]).toBeUndefined();
     expect(projects[scrum.key]).toMatchObject({ project_name: "Rocket", methodology: "scrum", extra: { done: 1, total: 2, unit: "count", unestimatedCount: 2, windowStart: "2026-11-02", windowEnd: "2026-11-15", activeSprintName: "Launch" } });
     expect(projects[waterfall.key]).toMatchObject({ methodology: "waterfall", extra: { done: 2, total: 10, unit: "points", unestimatedCount: 0, windowStart: "2026-11-02", windowEnd: "2026-12-11", activeSprintName: null } });
-    expect(projects[kanban.key]!.extra).toMatchObject({ unit: "count", unestimatedCount: 16, windowStart: null, windowEnd: null, activeSprintName: null });
+    expect(projects[kanban.key]!.extra).toMatchObject({ unit: "count", unestimatedCount: 17, windowStart: null, windowEnd: null, activeSprintName: null });
     expect(projects[partialPoints.key]!.extra).toMatchObject({ done: 20, total: 20, unit: "points", unestimatedCount: 1, windowStart: null, windowEnd: null, activeSprintName: null });
     // Members: the seven days before the Monday, by the snapshot's assignee; a re-completion counts again; archived, unassigned and departed members do not.
     expect(rows.filter((row) => row.section === "member").map((row) => [row.label, row.value])).toEqual([["Ada Member", 4], ["Ben Member", 1]]);

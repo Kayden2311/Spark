@@ -310,10 +310,10 @@ describe("weekly digest unestimated tasks", () => {
     const { text, html } = weeklyDigestEmail({
       ...digestEmailBase,
       projects: [
-        { key: "ONE", name: "One", methodology: "kanban", unit: "points", unestimatedCount: 1, donePercent: 100, planPercent: null, status: "no_plan", label: null } as WeeklyDigestEmailInput["projects"][number],
-        { key: "TWO", name: "Two", methodology: "scrum", unit: "points", unestimatedCount: 2, donePercent: 100, planPercent: 50, status: "on_track", label: "Sprint 4" } as WeeklyDigestEmailInput["projects"][number],
-        { key: "ALL", name: "All", methodology: "kanban", unit: "points", unestimatedCount: 0, donePercent: 100, planPercent: null, status: "no_plan", label: null } as WeeklyDigestEmailInput["projects"][number],
-        { key: "CNT", name: "Cnt", methodology: "kanban", unit: "count", unestimatedCount: 3, donePercent: 50, planPercent: null, status: "no_plan", label: null } as WeeklyDigestEmailInput["projects"][number],
+        { key: "ONE", name: "One", methodology: "kanban", unit: "points", unestimatedCount: 1, donePercent: 100, planPercent: null, status: "no_plan", label: null },
+        { key: "TWO", name: "Two", methodology: "scrum", unit: "points", unestimatedCount: 2, donePercent: 100, planPercent: 50, status: "on_track", label: "Sprint 4" },
+        { key: "ALL", name: "All", methodology: "kanban", unit: "points", unestimatedCount: 0, donePercent: 100, planPercent: null, status: "no_plan", label: null },
+        { key: "CNT", name: "Cnt", methodology: "kanban", unit: "count", unestimatedCount: 3, donePercent: 50, planPercent: null, status: "no_plan", label: null },
       ],
     });
 
@@ -340,12 +340,14 @@ describe("weekly digest unestimated tasks", () => {
   });
 
   it("rejects an invalid unestimatedCount payload instead of ignoring it", async () => {
-    const { memory, calls, run } = runDigest([
-      digestRow({ project_key: "BAD", project_name: "Bad", extra: { done: 20, total: 20, unit: "points", unestimatedCount: -1, windowStart: null, windowEnd: null, activeSprintName: null } }),
-    ]);
+    for (const badValue of [-1, 1.5, "", false, "2"]) {
+      const { memory, calls, run } = runDigest([
+        digestRow({ project_key: "BAD", project_name: "Bad", extra: { done: 20, total: 20, unit: "points", unestimatedCount: badValue, windowStart: null, windowEnd: null, activeSprintName: null } }),
+      ]);
 
-    expect(await run()).toMatchObject({ failed: 1, sent: 0 });
-    expect(memory.sent).toEqual([]);
-    expect(calls.find((c) => c.sql.includes("worker_settle_scheduled_email"))?.params.slice(2, 4)).toEqual(["retry", "invalid_payload"]);
+      expect(await run()).toMatchObject({ failed: 1, sent: 0 });
+      expect(memory.sent).toEqual([]);
+      expect(calls.find((c) => c.sql.includes("worker_settle_scheduled_email"))?.params.slice(2, 4)).toEqual(["retry", "invalid_payload"]);
+    }
   });
 });

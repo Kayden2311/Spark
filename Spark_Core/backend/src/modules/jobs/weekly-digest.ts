@@ -27,6 +27,10 @@ function projectLine(row: DigestRow, day: string): DigestProject {
   const done = Number(extra.done);
   const total = Number(extra.total);
   if (!Number.isFinite(done) || !Number.isFinite(total)) throw new DeliveryError("invalid_payload");
+  const unestimatedCount = extra.unestimatedCount === undefined || extra.unestimatedCount === null
+    ? 0
+    : typeof extra.unestimatedCount === "number" ? extra.unestimatedCount : Number.NaN;
+  if (!Number.isInteger(unestimatedCount) || unestimatedCount < 0) throw new DeliveryError("invalid_payload");
   // A scope that makes completion() pick the unit the database already chose.
   const scope: ScopeAggregate = extra.unit === "points"
     ? { total_count: "1", done_count: "0", estimated_count: "1", total_points: String(total), done_points: String(done) }
@@ -43,6 +47,8 @@ function projectLine(row: DigestRow, day: string): DigestProject {
     key: row.project_key,
     name: row.project_name,
     methodology: row.methodology,
+    unit: progress.unit,
+    unestimatedCount,
     donePercent: progress.donePercent,
     planPercent: progress.planPercent,
     status: progress.status,

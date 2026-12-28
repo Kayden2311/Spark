@@ -625,8 +625,8 @@ describe("project insight routes", () => {
       const body = response.json();
       expect(body.range).toEqual(rangeOf(7, today()));
       expect(body.projects).toEqual([
-        { id: projectId, key: "WEB", name: "Web", methodology: "kanban", unit: "count", donePercent: 25, planPercent: 50, status: "at_risk", open: 3, overdue: 1 },
-        { id: second, key: "API", name: "Api", methodology: "scrum", unit: "points", donePercent: 75, planPercent: 50, status: "on_track", open: 1, overdue: 0 },
+        { id: projectId, key: "WEB", name: "Web", methodology: "kanban", unit: "count", donePercent: 25, planPercent: 50, status: "at_risk", open: 3, overdue: 1, unestimatedCount: 4 },
+        { id: second, key: "API", name: "Api", methodology: "scrum", unit: "points", donePercent: 75, planPercent: 50, status: "on_track", open: 1, overdue: 0, unestimatedCount: 0 },
       ]);
       expect(body.members.map((m: { user: { id: string } | null }) => m.user?.id)).toEqual([userA, userB]);
       expect(body.members[0]).toMatchObject({ completed: 2, completedPoints: 5, open: 1 });

@@ -107,7 +107,7 @@ Read-only, for every active member. `days` is 7 to 180 UTC days ending today, 30
 | `GET /projects/{projectId}/insights/velocity` | Last 6 completed sprints | `period` |
 | `GET /projects/{projectId}/insights/schedule` | Phase variance and milestones | `period` |
 | `GET /sprints/{sprintId}/burndown` | Burndown | `409 sprint_missing_dates` without dates |
-| `GET /workspaces/{workspaceId}/insights` | All projects, members, activity | `days`; at most 50 overdue |
+| `GET /workspaces/{workspaceId}/insights` | All projects, members, activity | `days`; at most 50 overdue; returns `unestimatedCount` per project for the same scope |
 
 ## Schedule
 

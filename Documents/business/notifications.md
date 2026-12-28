@@ -44,6 +44,7 @@ The inbox at `/notifications` is always on. Emails are a choice, except invitati
 - Each scheduled job sends 5 emails a minute, about 300 an hour. What is still unsent at local midnight is dropped.
 - After a worker dies in the middle of a send, the email is retried when its 5-minute lease ends.
 - "Completed last week" in the digest credits the assignee of the finished task, not the person who moved the card.
+- Digest project progress follows `INS-10` in [insights.md](insights.md), noting tasks without points when a project is scored in points.
 - The inbox polls every 30 seconds instead of pushing, and the unread count stops at 100.
 
 ## Not built

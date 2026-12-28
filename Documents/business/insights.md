@@ -26,7 +26,7 @@ Every active member of a workspace sees every number; there is no extra role gat
 | INS-7 | Days are UTC calendar days ending today; a range is 7 to 180 days. | `rangeOf`, `require_range` | "computes ranges and day arithmetic in UTC" |
 | INS-8 | Numbers are replayed from task history, so they survive a methodology switch. | `insight_issue_states` | "replays issue states" |
 | INS-9 | Another workspace's project, sprint or period gives `404` and no number. | `period_not_found`, `sprint_not_found` | "isolates tenants" |
-| INS-10 | The project summary reports how many tasks in scope are unestimated and open; when scoring in points, Done and Plan vs done note tasks without points, and forecast has no date when remaining points are zero while open tasks remain. | `forecast`, `registerInsightRoutes` | "reports unestimated and open task counts and gives no forecast when open tasks lack points" |
+| INS-10 | Project summary, workspace insights, and the weekly digest report how many tasks in scope are unestimated (and project summary reports open count); when scoring in points, project Done, Plan vs done, workspace project cards, and weekly digest project lines note tasks without points, and forecast has no date when remaining points are zero while open tasks remain. | `forecast`, `registerInsightRoutes`, `worker_weekly_digest_email`, `unestimatedNote` | "reports unestimated and open task counts and gives no forecast when open tasks lack points", "reports unestimatedCount per project in the same scope as donePercent without changing donePercent or open", "passes unestimatedCount from worker_weekly_digest_email to the email without altering donePercent" |
 
 ## Notes
 

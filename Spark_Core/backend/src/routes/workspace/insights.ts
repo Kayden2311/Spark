@@ -329,6 +329,7 @@ const workspaceInsightsResponse = {
           status: { type: "string" },
           open: { type: "integer" },
           overdue: { type: "integer" },
+          unestimatedCount: { type: "integer" },
         },
       },
     },
@@ -1154,6 +1155,7 @@ export function registerInsightRoutes(app: FastifyInstance, guard: MemberGuard):
             status: progress.status,
             open: num(row.open_count),
             overdue: num(row.overdue_count),
+            unestimatedCount: num(row.total_count) - num(row.estimated_count),
           };
         }),
         members: memberItems(members),
