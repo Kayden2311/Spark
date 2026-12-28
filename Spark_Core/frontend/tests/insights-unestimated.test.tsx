@@ -1,8 +1,16 @@
 import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(""),
+}));
+vi.mock("../src/app/w/[slug]/workspace-context", () => ({
+  useWorkspace: () => ({ workspace: { id: "w1", slug: "northstar-labs", name: "Northstar Labs", role: "member" } }),
+}));
 
 import type { InsightQuery } from "../src/app/w/_components/insights/shared";
 import type { InsightSummary } from "../src/app/w/_lib/insights";
+import WorkspaceInsightsPage from "../src/app/w/[slug]/insights/page";
 import { KpiStrip, PlanVsDone } from "../src/app/w/[slug]/p/[key]/insights/summary-cards";
 
 function summaryQuery(overrides: Partial<InsightSummary> & Record<string, unknown> = {}): InsightQuery<InsightSummary> {
@@ -137,5 +145,43 @@ describe("Insights unestimated task callouts", () => {
 
     expect(tileNamed("Done")).not.toHaveTextContent("without points");
     expect(screen.getByRole("region", { name: "Plan vs done" })).not.toHaveTextContent("without points");
+  });
+});
+
+describe("Workspace insights unestimated task callouts", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function stubWorkspace(projects: Array<Record<string, unknown>>) {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
+      range: { from: "2026-09-27", to: "2026-10-26" },
+      projects,
+      members: [],
+      calendar: [],
+      overdue: [],
+    }), { status: 200, headers: { "content-type": "application/json" } })));
+  }
+
+  it("notes tasks without points on points-scored cards and omits the note for count-scored or fully estimated cards", async () => {
+    stubWorkspace([
+      { id: "p1", key: "ONE", name: "One missing", methodology: "kanban", unit: "points", donePercent: 100, planPercent: null, status: "no_plan", open: 1, overdue: 0, unestimatedCount: 1 },
+      { id: "p2", key: "TWO", name: "Two missing", methodology: "scrum", unit: "points", donePercent: 100, planPercent: 50, status: "on_track", open: 2, overdue: 0, unestimatedCount: 2 },
+      { id: "p3", key: "ALL", name: "All estimated", methodology: "kanban", unit: "points", donePercent: 100, planPercent: null, status: "no_plan", open: 0, overdue: 0, unestimatedCount: 0 },
+      { id: "p4", key: "CNT", name: "Count mode", methodology: "kanban", unit: "count", donePercent: 50, planPercent: null, status: "no_plan", open: 1, overdue: 0, unestimatedCount: 3 },
+    ]);
+
+    render(<WorkspaceInsightsPage />);
+    const region = await screen.findByRole("region", { name: "Projects" });
+
+    const one = await within(region).findByRole("link", { name: /One missing/ });
+    expect(one).toHaveTextContent("100% of points done");
+    expect(one).toHaveTextContent("1 task without points");
+
+    const two = within(region).getByRole("link", { name: /Two missing/ });
+    expect(two).toHaveTextContent("100% of points done");
+    expect(two).toHaveTextContent("plan 50%");
+    expect(two).toHaveTextContent("2 tasks without points");
+
+    expect(within(region).getByRole("link", { name: /All estimated/ })).not.toHaveTextContent("without points");
+    expect(within(region).getByRole("link", { name: /Count mode/ })).not.toHaveTextContent("without points");
   });
 });
