@@ -4,19 +4,25 @@ import path from "node:path";
 const SENSITIVE_KEY = /(password|token|secret|cookie|authorization|api_?key|csrf|hash)/i;
 const SENSITIVE_QUERY_KEY = /(password|token|secret|cookie|authorization|api_?key|csrf|hash|^code$)/i;
 const HEX_TOKEN = /(?<![0-9a-f])[0-9a-f]{40,}(?![0-9a-f])/gi;
-const JSON_SECRET_PAIR = /("(?:[^"\\]*(?:password|token|secret|cookie|authorization|api_?key|csrf|hash)[^"\\]*)"\s*:\s*)"(?:\\.|[^"\\])*"/gi;
+const URI_CREDENTIALS = /((?:https?|postgres(?:ql)?|redis|smtp):\/\/[^:/@\s]+:)[^\s/?#]+(@)/gi;
+const ENCODED_QUERY_SECRET = /((?:%3f|%26|%23)(?:[a-z0-9_.-]*(?:password|passwd|token|secret|cookie|authorization|api_?key|csrf|hash)|code)%3d)(?:(?!%26|%23|[&\s"'<>),;\]}]).)+/gi;
+const JSON_SECRET_PAIR = /("(?:[^"\\]*(?:password|passwd|token|secret|cookie|authorization|api_?key|csrf|hash)[^"\\]*)"\s*:\s*)"(?:\\.|[^"\\])*"/gi;
+const OBJECT_SECRET_QUOTED = /((?:^|[\s{,(])['"]?(?:[a-z0-9_.-]*(?:password|passwd|token|secret|cookie|authorization|api_?key|csrf|hash))['"]?\s*:\s*)(['"])(?:\\.|(?!\2).)*\2/gi;
 const HEADER_SECRET = /(\b(?:authorization|cookie|set-cookie|x-api-key|x-csrf-token)\s*:\s*)[^\r\n]+/gi;
-const QUERY_OR_FORM_SECRET = /((?:^|[?&;\s"'])(?:access_token|refresh_token|session_token|invitation_token|token|password|passwd|secret|code|api_?key|csrf|cookie|hash)=)[^&\s"'<>]+/gi;
-const URI_CREDENTIALS = /((?:https?|postgres(?:ql)?|redis|smtp):\/\/[^:/@\s]+:)[^@\s]+(@)/gi;
+const OBJECT_SECRET_UNQUOTED = /((?:^|[\s{,(])(?:[a-z0-9_.-]*(?:password|passwd|token|secret|cookie|authorization|api_?key|csrf|hash))\s*:\s*)(?!['"\[])([^\s,}\])]+)/gi;
+const ASSIGN_SECRET = /((?:^|[^a-z0-9_])(?:[a-z0-9_.-]*(?:password|passwd|token|secret|cookie|authorization|api_?key|csrf|hash)|code)=)(?:(["'])(?:\\.|(?!\2).)*\2|[^&\s"'<>),;\]]+)/gi;
 
 function redactText(value) {
   return value
     .replace(URI_CREDENTIALS, "$1[redacted]$2")
+    .replace(ENCODED_QUERY_SECRET, "$1[redacted]")
     .replace(JSON_SECRET_PAIR, '$1"[redacted]"')
+    .replace(OBJECT_SECRET_QUOTED, "$1$2[redacted]$2")
     .replace(HEADER_SECRET, "$1[redacted]")
-    .replace(/(#token=)[^&\s"'<>]+/gi, "$1[redacted]")
-    .replace(QUERY_OR_FORM_SECRET, "$1[redacted]")
-    .replace(/((?:Bearer|Basic)\s+)[^\s"'<>]+/gi, "$1[redacted]")
+    .replace(OBJECT_SECRET_UNQUOTED, "$1[redacted]")
+    .replace(/(#token=)[^&\s"'<>),;\]]+/gi, "$1[redacted]")
+    .replace(ASSIGN_SECRET, (_match, prefix, quote) => `${prefix}${quote ?? ""}[redacted]${quote ?? ""}`)
+    .replace(/((?:Bearer|Basic)\s+)[^\s"'<>),;\]]+/gi, "$1[redacted]")
     .replace(HEX_TOKEN, "[redacted]");
 }
 
