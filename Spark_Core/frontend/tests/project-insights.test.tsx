@@ -48,6 +48,8 @@ const SUMMARY = {
   done: 12,
   open: 18,
   donePercent: 40,
+  unestimatedCount: 0,
+  openCount: 5,
   plan: { kind: "sprint", label: "Sprint 4", start: "2026-10-19", end: "2026-11-01", planPercent: 55, status: "at_risk" },
   forecast: { ratePerDay: 0, date: null },
   overdue: {

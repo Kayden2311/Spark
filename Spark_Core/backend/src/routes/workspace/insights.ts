@@ -77,6 +77,8 @@ const summaryResponse = {
     done: { type: "number" },
     open: { type: "number" },
     donePercent: { type: "number" },
+    unestimatedCount: { type: "integer" },
+    openCount: { type: "integer" },
     plan: {
       type: "object",
       properties: {
@@ -628,10 +630,14 @@ export function registerInsightRoutes(app: FastifyInstance, guard: MemberGuard):
       const progress = completion(data.scoped, window, day);
       const { unit, total, done } = progress;
 
+      const totalCount = num(data.scoped.total_count);
+      const openCount = totalCount - num(data.scoped.done_count);
+      const unestimatedCount = totalCount - num(data.scoped.estimated_count);
+
       // For Scrum the remaining work is the active sprint's, while the rate is the whole project's completions over the
       // last 14 days (sprint work is most of what a Scrum project finishes, and a new sprint has no history of its own).
       const throughput = data.flow.slice(-THROUGHPUT_DAYS).map((row) => (unit === "points" ? num(row.completed_points) : row.completed));
-      const rate = forecast(total - done, throughput, day);
+      const rate = forecast(total - done, throughput, day, openCount);
 
       return {
         unit,
@@ -639,6 +645,8 @@ export function registerInsightRoutes(app: FastifyInstance, guard: MemberGuard):
         done,
         open: total - done,
         donePercent: round(progress.donePercent, 1),
+        unestimatedCount,
+        openCount,
         plan: {
           kind,
           label,

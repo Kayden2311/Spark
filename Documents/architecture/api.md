@@ -99,7 +99,7 @@ Read-only, for every active member. `days` is 7 to 180 UTC days ending today, 30
 
 | Endpoint | Purpose | Notes |
 | --- | --- | --- |
-| `GET /projects/{projectId}/insights/summary` | Done against plan, forecast, overdue | `days`; at most 20 overdue |
+| `GET /projects/{projectId}/insights/summary` | Done against plan, forecast, overdue | `days`; at most 20 overdue; returns `unestimatedCount` and `openCount` for the same scope |
 | `GET /projects/{projectId}/insights/members` | Completion by member | `days` |
 | `GET /projects/{projectId}/insights/flow` | Created, done, cumulative flow, switch markers | `days` |
 | `GET /projects/{projectId}/insights/cycle-time` | Cycle and lead time | `days`; at most 500 points |

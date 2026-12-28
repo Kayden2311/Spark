@@ -13,6 +13,8 @@ function summaryWith(plan: InsightSummary["plan"]): InsightQuery<InsightSummary>
       done: 12,
       open: 18,
       donePercent: 40,
+      unestimatedCount: 0,
+      openCount: 0,
       plan,
       forecast: { ratePerDay: 0, date: null },
       overdue: { count: 0, items: [] },
