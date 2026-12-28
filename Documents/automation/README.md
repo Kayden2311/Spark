@@ -4,7 +4,7 @@ The pipeline protects a small production-ready MVP without turning the repositor
 
 ## Local and CI gate
 
-GitHub runs `.github/workflows/check.yml` on every pull request and on `main`. It calls the same scripts a person runs, from `Spark_Core`. `.github/workflows/title.yml` adds the check `Title` on pull requests, and `.github/workflows/auto-merge.yml` turns on [auto-merge](pull-requests.md#low-risk-changes-merge-by-themselves) for those with only low-risk files:
+GitHub runs `.github/workflows/check.yml` on every pull request and on `main`. It calls the same scripts a person runs, from `Spark_Core`. `.github/workflows/title.yml` adds the check `Title` on pull requests, and `.github/workflows/auto-merge.yml` turns on [auto-merge](pull-requests.md#low-risk-changes-merge-by-themselves) for those with only low-risk files, and for listed application code after a [verdict by a second agent](pull-requests.md#verdict-by-a-second-agent):
 
 | Check | Runs | Same thing by hand |
 | --- | --- | --- |

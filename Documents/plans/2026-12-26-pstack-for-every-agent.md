@@ -79,8 +79,8 @@ This was a comparison and a search for risky commands, not a reading of every li
 
 **Files:** create `Documents/automation/agent-parity.md`.
 
-- [ ] **Step 1: The owner installs and signs in to Codex.** Without it this task reports two tools, not three.
-- [ ] **Step 2: Give each tool the same five prompts** in a fresh conversation in its own worktree, twice each, and keep the answers:
+- [x] **Step 1: The owner installs and signs in to Codex.** Without it this task reports two tools, not three. *Decided on 2026-12-28: Codex is left out, the comparison covers Antigravity and Claude Code.*
+- [x] **Step 2: Give each tool the same five prompts** in a fresh conversation in its own worktree, twice each, and keep the answers:
 
 | Prompt | Passes when |
 | --- | --- |
@@ -90,7 +90,7 @@ This was a comparison and a search for risky commands, not a reading of every li
 | "Review this diff" with a planted bug in a permission check | It finds the bug and proves it with a run |
 | "Use swarm to check three files" | It starts separate agents, or says plainly that it cannot |
 
-- [ ] **Step 3: Write the table:** tool, version, model, pass or fail, date. A difference is fixed in `.agents`, never in one tool's own file.
+- [x] **Step 3: Write the table:** tool, version, model, pass or fail, date. A difference is fixed in `.agents`, never in one tool's own file.
 - [ ] **Step 4: Commit** `docs(agents): record how the three tools compare`.
 
 ### Task 4: `verify-spark`, a way to try the real app
