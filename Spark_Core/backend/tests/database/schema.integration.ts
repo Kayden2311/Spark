@@ -5362,22 +5362,28 @@ describe("Scheduled emails", () => {
     expect(await settle(randomUUID(), t2, "sent")).toBe(false);
     // A retry keeps the row pending, clears the token and holds it back until the retry time.
     // The retry time is clamped to between now() and one day ahead (a time further out is capped).
-    const before = Date.now();
+    const before = (await owner.query("SELECT now()::text AS t")).rows[0].t as string;
     expect(await settle(row!.id, t2, "retry", "smtp_error", at(120))).toBe(true);
     state = (await ledger([user], "due_reminders"))[0];
     expect(state).toMatchObject({ status: "pending", lock_token: null, last_error_code: "smtp_error", attempts: 2 });
-    expect(new Date(state.locked_until).getTime()).toBeGreaterThanOrEqual(before - 2000);
-    expect(new Date(state.locked_until).getTime()).toBeLessThanOrEqual(Date.now() + 24 * 3600 * 1000 + 2000);
+    const retryWindow = (await owner.query(
+      `SELECT (locked_until >= $2::timestamptz AND locked_until <= now() + interval '1 day') AS ok FROM ${table("scheduled_emails")} WHERE id=$1`,
+      [row!.id, before],
+    )).rows[0].ok;
+    expect(retryWindow).toBe(true);
     // Pin the hold-back for the fixed test clock, then it is honoured.
     const hold = async (instant: string | null) => { await owner.query("SET ROLE spark_owner"); await owner.query(`UPDATE ${table("scheduled_emails")} SET locked_until=$2 WHERE id=$1`, [row!.id, instant]); };
     await hold(at(120));
     expect(await claim(100, t3)).toEqual([]);
     expect((await claim(120, t3)).map((claimed) => claimed.id)).toEqual([row!.id]);
     // A far-future retry is capped at one day from now.
+    const capBefore = (await owner.query("SELECT now()::text AS t")).rows[0].t as string;
     expect(await settle(row!.id, t3, "retry", "smtp_error", "2099-01-01T00:00:00Z")).toBe(true);
-    state = (await ledger([user], "due_reminders"))[0];
-    expect(new Date(state.locked_until).getTime()).toBeLessThanOrEqual(Date.now() + 24 * 3600 * 1000 + 2000);
-    expect(new Date(state.locked_until).getTime()).toBeGreaterThan(Date.now() + 23 * 3600 * 1000);
+    const capWindow = (await owner.query(
+      `SELECT (locked_until >= $2::timestamptz + interval '1 day' AND locked_until <= now() + interval '1 day') AS ok FROM ${table("scheduled_emails")} WHERE id=$1`,
+      [row!.id, capBefore],
+    )).rows[0].ok;
+    expect(capWindow).toBe(true);
     await hold(null);
     const t4 = randomUUID();
     expect((await claim(130, t4)).map((claimed) => claimed.id)).toEqual([row!.id]);
@@ -7560,9 +7566,11 @@ describe("Account security credentials", () => {
     const [initial] = await tokensOf(who.id, "verify_email");
     expect(initial).toMatchObject({ delivery_status: "pending", delivery_attempts: 0, consumed_at: null });
     expect(initial.token_hash).toHaveLength(32);
-    const hours = (initial.expires_at.getTime() - Date.now()) / 3_600_000;
-    expect(hours).toBeGreaterThan(23.9);
-    expect(hours).toBeLessThanOrEqual(24);
+    const timing = (await owner.query(
+      `SELECT (expires_at - created_at = interval '24 hours') AS exact_ttl, (expires_at > now()) AS in_future FROM ${accountTokens} WHERE id=$1`,
+      [initial.id],
+    )).rows[0];
+    expect(timing).toEqual({ exact_ttl: true, in_future: true });
 
     const hash = await deliver(who.email, "verify_email");
     expect(await verify(hash)).toEqual({ outcome: "verified", user_id: who.id });
@@ -7635,9 +7643,11 @@ describe("Account security credentials", () => {
     await requestReset(`  ${who.email.toUpperCase()} `);
     const [pending] = await tokensOf(who.id, "reset_password");
     expect(pending).toMatchObject({ delivery_status: "pending", consumed_at: null });
-    const minutes = (pending.expires_at.getTime() - Date.now()) / 60_000;
-    expect(minutes).toBeGreaterThan(59);
-    expect(minutes).toBeLessThanOrEqual(60);
+    const timing = (await owner.query(
+      `SELECT (expires_at - created_at = interval '1 hour') AS exact_ttl, (expires_at > now()) AS in_future FROM ${accountTokens} WHERE id=$1`,
+      [pending.id],
+    )).rows[0];
+    expect(timing).toEqual({ exact_ttl: true, in_future: true });
     const hash = await deliver(who.email, "reset_password");
     const newPassword = await hashPassword(`${who.password} replaced`);
     const changedBefore = (await owner.query(`SELECT password_changed_at FROM ${table("password_credentials")} WHERE user_id=$1`, [who.id])).rows[0].password_changed_at as Date;
@@ -7856,18 +7866,22 @@ describe("Account security credentials", () => {
     expect(await settle(sentId, lock, "sent")).toBe(false);
     expect((await tokensOf(sent.id, "verify_email"))[0]).toMatchObject({ delivery_status: "sent", locked_until: null, lock_token: null });
 
-    const soon = new Date(Date.now() + 3 * 60 * 1000);
-    expect(await settle(flakyId, lock, "retry", "smtp_error", soon)).toBe(true);
+    const soon = (await owner.query("SELECT (now() + interval '3 minutes')::text AS t")).rows[0].t as string;
+    expect(await workerRuntime.query(`SELECT ${fn("worker_settle_account_email")}($1,$2,$3,$4,$5::timestamptz) AS settled`, [flakyId, lock, "retry", "smtp_error", soon]).then((r) => r.rows[0].settled)).toBe(true);
     const retried = (await tokensOf(flaky.id, "verify_email"))[0]!;
     expect(retried).toMatchObject({ delivery_status: "pending", last_error_code: "smtp_error", delivery_attempts: 1, locked_until: null, lock_token: null });
-    expect(Math.abs(retried.available_at.getTime() - soon.getTime())).toBeLessThan(2000);
+    expect((await owner.query(`SELECT available_at = $2::timestamptz AS exact_match FROM ${accountTokens} WHERE id=$1`, [flakyId, soon])).rows[0].exact_match).toBe(true);
     expect(await claim(randomUUID())).toEqual([]);
     // Backoff is capped at a day however far out the worker asks.
     const lockTwo = randomUUID();
     await owner.query(`UPDATE ${accountTokens} SET available_at=now() WHERE id=$1`, [flakyId]);
     expect((await claim(lockTwo)).map((row) => row.attempts)).toEqual([2]);
+    const capBefore = (await owner.query("SELECT now()::text AS t")).rows[0].t as string;
     expect(await settle(flakyId, lockTwo, "retry", "smtp_error", new Date(Date.now() + 30 * 24 * 3600 * 1000))).toBe(true);
-    expect((await tokensOf(flaky.id, "verify_email"))[0]!.available_at.getTime()).toBeLessThan(Date.now() + 24 * 3600 * 1000 + 5000);
+    expect((await owner.query(
+      `SELECT (available_at >= $2::timestamptz + interval '1 day' AND available_at <= now() + interval '1 day') AS ok FROM ${accountTokens} WHERE id=$1`,
+      [flakyId, capBefore],
+    )).rows[0].ok).toBe(true);
     for (const attempt of [3, 4, 5]) {
       await owner.query(`UPDATE ${accountTokens} SET available_at=now() WHERE id=$1`, [flakyId]);
       const token = randomUUID();
