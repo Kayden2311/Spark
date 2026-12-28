@@ -9,7 +9,7 @@ import { ChartCard, ContributionCalendar, VIZ, formatCount } from "../../../_ui/
 import { MembersCard } from "../../_components/insights/members-card";
 import { GroupHeading, StatusPill, useInsight } from "../../_components/insights/shared";
 import { canManage } from "../../_lib/api";
-import { RANGE_OPTIONS, insightPaths, parseRange, percentText, unitLabel, type WorkspaceInsights } from "../../_lib/insights";
+import { RANGE_OPTIONS, insightPaths, parseRange, percentText, unestimatedNote, unitLabel, type WorkspaceInsights } from "../../_lib/insights";
 import { formatShortDay, methodologyAccent, methodologyName, methodologyOf } from "../../_lib/projects";
 import { PageHeader } from "../../../_ui/page-header";
 import { useWorkspace } from "../workspace-context";
@@ -27,6 +27,7 @@ type Project = WorkspaceInsights["projects"][number];
 function ProjectCard({ project, slug }: { project: Project; slug: string }) {
   const done = Math.min(100, Math.max(0, project.donePercent));
   const plan = project.planPercent === null ? null : Math.min(100, Math.max(0, project.planPercent));
+  const unestimated = unestimatedNote(project.unit, project.unestimatedCount);
   return (
     <li>
       <Link
@@ -41,7 +42,7 @@ function ProjectCard({ project, slug }: { project: Project; slug: string }) {
         <strong className="wsInsightsProjectName">{project.name}</strong>
         <span className="wsInsightsProjectStatus">
           <StatusPill status={project.status} />
-          <span className="wsInsightsMuted">{percentText(project.donePercent)} of {unitLabel(project.unit)} done{plan !== null ? ` · plan ${percentText(plan)}` : ""}</span>
+          <span className="wsInsightsMuted">{percentText(project.donePercent)} of {unitLabel(project.unit)} done{plan !== null ? ` · plan ${percentText(plan)}` : ""}{unestimated ? ` · ${unestimated}` : ""}</span>
         </span>
         <span aria-label={`${project.name} done`} aria-valuemax={100} aria-valuemin={0} aria-valuenow={Math.round(done)} aria-valuetext={`${percentText(project.donePercent)} done`} className="wsInsightsPlanTrack" role="meter">
           <span className="wsInsightsPlanFill" style={{ "--insights-w": `${done}%`, background: "var(--method-accent)" } as CSSProperties} />

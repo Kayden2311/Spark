@@ -2,6 +2,7 @@
 
 import type { MethodologyPeriod, Sprint } from "./planning";
 import { formatShortDay, methodologyName } from "./projects";
+import { formatCount } from "../../_ui/viz/format";
 
 /** Points when at least 80% of the items in scope carry story points, otherwise counts. */
 export type InsightUnit = "points" | "count";
@@ -227,6 +228,8 @@ export interface WorkspaceInsights {
     status: PlanStatus | string;
     open: number;
     overdue: number;
+    /** Tasks without story points in the same scope as `donePercent` (active sprint for Scrum, else whole project). */
+    unestimatedCount: number;
   }>;
   members: MemberStat[];
   calendar: Array<{ day: string; value: number }>;
@@ -275,6 +278,12 @@ export function milestoneStateLabel(state: string): string {
 /** "points" or "tasks", for a measured amount. */
 export function unitLabel(unit: string): string {
   return unit === "points" ? "points" : "tasks";
+}
+
+/** "2 tasks without points" (or singular) when scoring in points; null otherwise. */
+export function unestimatedNote(unit: string, count: number): string | null {
+  if (unit !== "points" || count <= 0) return null;
+  return `${formatCount(count)} ${count === 1 ? "task" : "tasks"} without points`;
 }
 
 /** "40%" or "12.5%" for a 0–100 percentage; "—" for none. */

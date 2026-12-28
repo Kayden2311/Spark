@@ -472,7 +472,7 @@ Communities rules (product decisions of 2026-11-04, implemented in Phase 2 C1, m
 - **Status**: Implemented (`GET /api/v1/workspaces/{workspaceId}/insights?days`; screen: `/w/[slug]/insights`, "Insights" in the sidebar next to Members)
 - **Story**: As a member of a workspace, I want one page with every project's progress, every member's completion and the team's activity so that I know where help is needed.
 - **Acceptance criteria**:
-  - The same range control as the project page. One card per non-archived project: key, methodology tag, done % bar with a plan tick, status pill, open and overdue counts; it links to the project's Insights.
+  - The same range control as the project page. One card per non-archived project: key, methodology tag, done % bar with a plan tick, status pill, open and overdue counts; when scoring in points, it notes how many tasks in that scope have no points ("2 tasks without points"); it links to the project's Insights.
   - The Members table as in US-E13 across the workspace's non-archived projects, an activity calendar (task events per UTC day) and an overdue list across projects (at most 50, oldest due first) linking to the task drawer.
   - A workspace without projects says "No projects yet", with "Create a project" for owners and admins and plain text for members.
 
@@ -544,10 +544,10 @@ Communities rules (product decisions of 2026-11-04, implemented in Phase 2 C1, m
 
 - **Actor**: User
 - **Priority**: Should
-- **Status**: Implemented (background worker job `weekly_digest`; migration `0029`)
+- **Status**: Implemented (background worker job `weekly_digest`; migrations `0029`, `0046`)
 - **Story**: As a User, I want a Monday summary of how each of my workspaces is doing so that I start the week with the picture.
 - **Acceptance criteria**:
-  - Given it is Monday at or after 08:00 in my zone and I am an active member of a workspace with at least one non-archived project, then I get one email for that workspace and week. For each project it shows the completion toward the plan (the Insights rule: a Scrum project is scored over the active sprint's dates, Kanban and Waterfall over the project's start and target dates) with its status (On track, At risk, Behind), then "Completed last week" by member, "Due in the next 3 days" and "Overdue", at most 10 items each followed by "and N more", each linking to the task.
+  - Given it is Monday at or after 08:00 in my zone and I am an active member of a workspace with at least one non-archived project, then I get one email for that workspace and week. For each project it shows the completion toward the plan (the Insights rule: a Scrum project is scored over the active sprint's dates, Kanban and Waterfall over the project's start and target dates; when scoring in points, it notes how many tasks in that scope have no points, for example "(2 tasks without points)") with its status (On track, At risk, Behind), then "Completed last week" by member, "Due in the next 3 days" and "Overdue", at most 10 items each followed by "and N more", each linking to the task.
   - Given I belong to two workspaces, then I get two emails; a workspace without projects, a switched-off preference, a deactivated membership or a missing primary email sends nothing.
   - "Completed last week" counts the seven local days before that Monday and credits the person assigned to the task when it was completed (the completing actor is not recorded), listing only members who are still active. The at-risk and overdue lists cover the whole workspace, not only my own tasks.
   - A digest missed on Monday is sent later the same day; it never goes out for a past week. Running the worker again sends nothing more.

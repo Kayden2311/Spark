@@ -5,17 +5,12 @@ import type { CSSProperties } from "react";
 
 import { initials } from "../../../../../components";
 import { ChartCard, ChartLegend, VIZ, formatCount } from "../../../../../_ui/viz";
-import { percentText, unitLabel, type InsightSummary } from "../../../../_lib/insights";
+import { percentText, unestimatedNote, unitLabel, type InsightSummary } from "../../../../_lib/insights";
 import { formatDay, formatShortDay } from "../../../../_lib/projects";
 import { StatusPill, type InsightQuery as Query } from "../../../../_components/insights/shared";
 
 const PLAN_COLOR = VIZ.orange;
 const DONE_COLOR = VIZ.blue;
-
-function unestimatedNote(unit: string, count: number): string | null {
-  if (unit !== "points" || count <= 0) return null;
-  return `${formatCount(count)} ${count === 1 ? "task" : "tasks"} without points`;
-}
 
 /** Done %, plan %, status, forecast and overdue count, from the summary. */
 export function KpiStrip({ summary }: { summary: Query<InsightSummary> }) {

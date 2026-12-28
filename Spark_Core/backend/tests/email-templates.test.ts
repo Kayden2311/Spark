@@ -162,7 +162,7 @@ describe("weekly digest email", () => {
     workspaceName: "Acme <Co>",
     workspaceUrl: "http://localhost:3000/w/acme",
     weekOf: "2026-10-26",
-    projects: [{ key: "WEB", name: "Web & Mobile", methodology: "scrum", donePercent: 25, planPercent: 50, status: "behind", label: "Sprint 4" }],
+    projects: [{ key: "WEB", name: "Web & Mobile", methodology: "scrum", unit: "points", unestimatedCount: 0, donePercent: 25, planPercent: 50, status: "behind", label: "Sprint 4" }],
     members: [{ name: "Ana <script>", completed: 3 }],
     atRisk: [{ key: "WEB-1", title: "Ship <it>", due: "2026-10-27", url: "http://localhost:3000/w/acme/p/WEB?issue=WEB-1" }],
     overdue: [],

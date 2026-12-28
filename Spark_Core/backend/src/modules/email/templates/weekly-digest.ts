@@ -1,4 +1,4 @@
-import type { PlanStatus } from "../../work/domain/metrics.js";
+import type { PlanStatus, Unit } from "../../work/domain/metrics.js";
 import type { EmailMessage } from "../email-sender.js";
 import { renderEmail } from "../layout.js";
 import type { EmailList } from "../layout.js";
@@ -8,6 +8,8 @@ export interface DigestProject {
   key: string;
   name: string;
   methodology: string;
+  unit: Unit;
+  unestimatedCount: number;
   donePercent: number;
   planPercent: number | null;
   status: PlanStatus;
@@ -47,6 +49,12 @@ const STATUS_LABELS: Record<PlanStatus, string> = {
 };
 
 const percent = (value: number) => `${Number(value.toFixed(1))}%`;
+const whole = new Intl.NumberFormat("en-US");
+
+function unestimatedNote(unit: Unit, count: number): string | null {
+  if (unit !== "points" || count <= 0) return null;
+  return `${whole.format(count)} ${count === 1 ? "task" : "tasks"} without points`;
+}
 
 function itemList(title: string, items: DigestItem[], total: number): EmailList {
   const more = total - items.length;
@@ -69,7 +77,9 @@ export function weeklyDigestEmail(input: WeeklyDigestEmailInput): Omit<EmailMess
         const plan = project.planPercent === null ? "no plan window" : `${percent(project.planPercent)} of the plan elapsed${project.label ? ` (${plain(project.label)})` : ""}`;
         // Without a plan window there is nothing to score against, so no status follows.
         const status = project.planPercent === null ? "" : `: ${STATUS_LABELS[project.status]}`;
-        return { text: `${plain(project.key)} ${plain(project.name)} - ${percent(project.donePercent)} done, ${plan}${status}` };
+        const note = unestimatedNote(project.unit, project.unestimatedCount);
+        const done = `${percent(project.donePercent)} done${note ? ` (${note})` : ""}`;
+        return { text: `${plain(project.key)} ${plain(project.name)} - ${done}, ${plan}${status}` };
       }),
     },
     {

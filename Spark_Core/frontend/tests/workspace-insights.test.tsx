@@ -34,8 +34,8 @@ const CALENDAR = Array.from({ length: 30 }, (_, index) => {
 const INSIGHTS = {
   range: { from: "2026-09-27", to: "2026-10-26" },
   projects: [
-    { id: "p1", key: "ATLAS", name: "Atlas app", methodology: "scrum", unit: "points", donePercent: 40, planPercent: 55, status: "at_risk", open: 18, overdue: 2 },
-    { id: "p2", key: "OPS", name: "Ops board", methodology: "kanban", unit: "count", donePercent: 70, planPercent: null, status: "no_plan", open: 5, overdue: 0 },
+    { id: "p1", key: "ATLAS", name: "Atlas app", methodology: "scrum", unit: "points", donePercent: 40, planPercent: 55, status: "at_risk", open: 18, overdue: 2, unestimatedCount: 0 },
+    { id: "p2", key: "OPS", name: "Ops board", methodology: "kanban", unit: "count", donePercent: 70, planPercent: null, status: "no_plan", open: 5, overdue: 0, unestimatedCount: 0 },
   ],
   members: [
     { user: avery, completed: 5, completedPoints: 13, onTimeRate: 80, open: 3, overdue: 1, medianCycleDays: 2.5 },

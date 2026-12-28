@@ -5723,6 +5723,12 @@ describe("Scheduled emails", () => {
     // Kanban without dates has no window; an archived project is left out.
     await task(boss, kanban.project, null, null, "K1");
     await task(boss, archived.project, null, null, "Gone");
+    // Points-scored project with 4 done estimated tasks (80%) and 1 open unestimated task: 100% done in points, 1 without points.
+    const partialPoints = await kanbanProject(boss, workspace);
+    for (let index = 0; index < 4; index++) {
+      await finishIssue(boss, partialPoints.project, (await createIssue(boss, partialPoints.project, { title: `P${index}`, points: "5" })).issue_id!);
+    }
+    await task(boss, partialPoints.project, null, null, "Open no points");
     await owner.query("SET ROLE spark_owner");
     await owner.query(`UPDATE ${table("projects")} SET archived_at=now() WHERE id=$1`, [archived.project]);
 
@@ -5752,11 +5758,12 @@ describe("Scheduled emails", () => {
     expect(new Set(rows.map((row) => `${row.status}|${row.email}|${row.recipient_name}|${row.workspace_name}|${row.workspace_slug}`)))
       .toEqual(new Set([`pending|${reader.email.toLowerCase()}|Content Reader|Acme|${await slugOf(workspace)}`]));
     const projects = Object.fromEntries(rows.filter((row) => row.section === "project").map((row) => [row.project_key, row]));
-    expect(Object.keys(projects)).toHaveLength(4);
+    expect(Object.keys(projects)).toHaveLength(5);
     expect(projects[archived.key]).toBeUndefined();
-    expect(projects[scrum.key]).toMatchObject({ project_name: "Rocket", methodology: "scrum", extra: { done: 1, total: 2, unit: "count", windowStart: "2026-11-02", windowEnd: "2026-11-15", activeSprintName: "Launch" } });
-    expect(projects[waterfall.key]).toMatchObject({ methodology: "waterfall", extra: { done: 2, total: 10, unit: "points", windowStart: "2026-11-02", windowEnd: "2026-12-11", activeSprintName: null } });
-    expect(projects[kanban.key]!.extra).toMatchObject({ unit: "count", windowStart: null, windowEnd: null, activeSprintName: null });
+    expect(projects[scrum.key]).toMatchObject({ project_name: "Rocket", methodology: "scrum", extra: { done: 1, total: 2, unit: "count", unestimatedCount: 2, windowStart: "2026-11-02", windowEnd: "2026-11-15", activeSprintName: "Launch" } });
+    expect(projects[waterfall.key]).toMatchObject({ methodology: "waterfall", extra: { done: 2, total: 10, unit: "points", unestimatedCount: 0, windowStart: "2026-11-02", windowEnd: "2026-12-11", activeSprintName: null } });
+    expect(projects[kanban.key]!.extra).toMatchObject({ unit: "count", unestimatedCount: 17, windowStart: null, windowEnd: null, activeSprintName: null });
+    expect(projects[partialPoints.key]!.extra).toMatchObject({ done: 20, total: 20, unit: "points", unestimatedCount: 1, windowStart: null, windowEnd: null, activeSprintName: null });
     // Members: the seven days before the Monday, by the snapshot's assignee; a re-completion counts again; archived, unassigned and departed members do not.
     expect(rows.filter((row) => row.section === "member").map((row) => [row.label, row.value])).toEqual([["Ada Member", 4], ["Ben Member", 1]]);
     const overdue = rows.filter((row) => row.section === "overdue");
