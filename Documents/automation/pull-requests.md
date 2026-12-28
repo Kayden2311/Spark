@@ -105,6 +105,21 @@ gh api --method POST "repos/<owner>/<repo>/statuses/<sha>" \
   -f description="FAIL by <tool>: <short summary>"
 ```
 
+### Taking back a verdict
+
+GitHub does not know what `Verified` means; only the workflow does, and it needs several seconds to start. On 2026-12-28 a `FAIL` that replaced a `PASS` came too late: the last check passed one second later and [#20](https://github.com/Kayden2311/Spark/pull/20) merged before the workflow had read the `FAIL`.
+
+- Set `PASS` once, after everything was tried. When the required checks have passed already, the pull request merges within seconds.
+- To take a `PASS` back, turn auto-merge off first, then set `FAIL`, then look at what happened:
+
+```bash
+gh pr merge <number> --disable-auto
+# now set Verified to failure as above
+gh pr view <number> --json state,autoMergeRequest
+```
+
+When it says `MERGED`, tell the owner at once and offer a revert. Do not revert unasked.
+
 ### Limits of this gate
 
 - **Shared GitHub account:** every agent currently uses the repository owner's GitHub account, so GitHub cannot tell whether the verifier and author are different agents. The PR comment names the tool for accountability; enforcing separation requires a dedicated GitHub account for verdicts.
