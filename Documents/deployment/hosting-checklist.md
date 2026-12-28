@@ -45,9 +45,15 @@ The backend runs as three processes from one build (see [database schema: runtim
 
 - [ ] **Set `SPARK_API_ORIGIN` to the address where the web server reaches the API, for `next build` as well as at run time.** The build fixes the target of the `/api` proxy. Without it, both use `http://127.0.0.1:4000`. Put the whole `frontend` folder on the server: `next start` reads `next.config.ts`, which imports from `src`.
 
+## Time zone snapshot
+
+- [ ] **Know that `spark.iana_timezones` is a snapshot taken when migration `0045` runs.** Time zone checks do not read `pg_catalog.pg_timezone_names` at runtime.
+  - **When to refresh:** after any OS or PostgreSQL `tzdata` upgrade that adds, renames, or removes time zones (or when installing/removing `tzdata-legacy`), update `spark.iana_timezones` with a follow-up migration (or as `spark_owner` inside a maintenance step) so it matches the server's `pg_catalog.pg_timezone_names`.
+  - **Restoring a backup on a server with fewer zones** (for example restoring a Windows dump onto Linux without `tzdata-legacy`, which omits `EST`): first check whether existing `users.timezone` or `calendar_events.timezone` rows hold names absent from the target server's `pg_catalog.pg_timezone_names`, then install the matching tzdata package or migrate those rows before refreshing `spark.iana_timezones` to match the target server.
+
 ## Rollout order
 
-- [ ] **Run the database migrations first, then restart the API, auth and worker processes together.** Migrations `0042` and `0043` change the signatures of `auth_session_principal` and `auth_start_session` and add the account-security functions; `0044` adds the OAuth identity functions, so it must also run before the API and auth processes restart. The new API and auth processes check for these at startup (the role probe needs all 19 credential functions) and refuse to start on an unmigrated database. The worker's probe also needs the account-email functions. Processes that are still running on the old build keep working for a while, but any old process that restarts after the migration fails its probe, so restart all three on the new build in one step.
+- [ ] **Run the database migrations first, then restart the API, auth and worker processes together.** Migrations `0042` and `0043` change the signatures of `auth_session_principal` and `auth_start_session` and add the account-security functions; `0044` adds the OAuth identity functions, so it must also run before the API and auth processes restart. Migration `0045` creates and populates `spark.iana_timezones` and replaces `spark.valid_timezone()` and `spark.validate_timezone()`, so run it before starting the new API build (which reads `spark.iana_timezones` in `GET /api/v1/workspaces/:workspaceId/calendar`). The new API and auth processes check for the credential functions at startup (the role probe needs all 19 credential functions) and refuse to start on an unmigrated database. The worker's probe also needs the account-email functions. Processes that are still running on the old build keep working for a while, but any old process that restarts after the migration fails its probe, so restart all three on the new build in one step.
 
 ## Verify after deploying
 

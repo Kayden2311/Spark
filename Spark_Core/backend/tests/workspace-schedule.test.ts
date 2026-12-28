@@ -70,7 +70,7 @@ const attendeesHandler = (rows: object[] = attendeeRows): [string, QueryHandler]
 const roleHandler = (role: string | null = "member"): [string, QueryHandler] => ["FROM spark.workspace_memberships m", () => (role ? [{ role }] : [])];
 const readHandlers = (role: string | null = "member", over: object = {}): Array<[string, QueryHandler]> => [eventHandler(over), attendeesHandler(), roleHandler(role)];
 const workspaceHandler: [string, QueryHandler] = ["FROM spark.workspaces w", () => [{ id: tenantId }]];
-const zoneHandler: [string, QueryHandler] = ["pg_timezone_names", () => [{ name: "UTC" }]];
+const zoneHandler: [string, QueryHandler] = ["spark.iana_timezones", () => [{ name: "UTC" }]];
 
 const expectedEvent = (over: object = {}) => ({
   id: eventId,
@@ -453,7 +453,7 @@ describe("schedule routes", () => {
     it("returns the range, events with attendees, deadlines and truncation flags", async () => {
       const { response, calls } = await call({ method: "GET", url: calendarUrl("from=2026-11-02T00:00:00.000Z&to=2026-11-09T00:00:00.000Z&tz=Asia/Ho_Chi_Minh") }, [
         workspaceHandler,
-        ["pg_timezone_names", () => [{ name: "Asia/Ho_Chi_Minh" }]],
+        ["spark.iana_timezones", () => [{ name: "Asia/Ho_Chi_Minh" }]],
         ...handlers().slice(2),
       ]);
       expect(response.statusCode).toBe(200);
@@ -489,7 +489,7 @@ describe("schedule routes", () => {
         deadline({ assignee_user_id: null }),
       ]));
       expect(response.json().range.tz).toBe("UTC");
-      expect(find(calls, "pg_timezone_names")?.params).toEqual(["UTC"]);
+      expect(find(calls, "spark.iana_timezones")?.params).toEqual(["UTC"]);
       const [milestone, sprint, task] = response.json().deadlines;
       expect(milestone).toEqual({ kind: "milestone_due", date: "2026-11-05", title: "Beta", project: { id: projectId, key: "WEB", name: "Website", methodology: "waterfall" }, milestoneId });
       expect(sprint).toEqual({ kind: "sprint_end", date: "2026-11-05", title: "Sprint 4", project: { id: projectId, key: "WEB", name: "Website", methodology: "scrum" }, sprintId });
@@ -498,7 +498,7 @@ describe("schedule routes", () => {
 
     it("selects deadlines by calendar date in the tz: last local day in, next day out", async () => {
       const { calls } = await call({ method: "GET", url: calendarUrl("from=2026-11-01T17:00:00.000Z&to=2026-11-08T17:00:00.000Z&tz=Asia/Ho_Chi_Minh") }, [
-        workspaceHandler, ["pg_timezone_names", () => [{ name: "Asia/Ho_Chi_Minh" }]], ["AS deadline_kind", () => []],
+        workspaceHandler, ["spark.iana_timezones", () => [{ name: "Asia/Ho_Chi_Minh" }]], ["AS deadline_kind", () => []],
       ]);
       const sql = find(calls, "AS deadline_kind")?.sql ?? "";
       // from is 2026-11-02 00:00 local and to - 1 ms is 2026-11-07 23:59:59.999 local: dates 11-02..11-07 inclusive.
@@ -557,7 +557,7 @@ describe("schedule routes", () => {
     });
 
     it("rejects an unknown time zone with 400", async () => {
-      const { response, calls } = await call({ method: "GET", url: calendarUrl("from=2026-11-02T00:00:00.000Z&to=2026-11-09T00:00:00.000Z&tz=Mars/Base") }, [workspaceHandler, ["pg_timezone_names", () => []]]);
+      const { response, calls } = await call({ method: "GET", url: calendarUrl("from=2026-11-02T00:00:00.000Z&to=2026-11-09T00:00:00.000Z&tz=Mars/Base") }, [workspaceHandler, ["spark.iana_timezones", () => []]]);
       expect(response.statusCode).toBe(400);
       expect(response.json()).toMatchObject({ code: "invalid_input" });
       expect(called(calls, "FROM spark.calendar_events e")).toBe(false);
