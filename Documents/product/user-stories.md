@@ -544,7 +544,7 @@ Communities rules (product decisions of 2026-11-04, implemented in Phase 2 C1, m
 
 - **Actor**: User
 - **Priority**: Should
-- **Status**: Implemented (background worker job `weekly_digest`; migration `0029`)
+- **Status**: Implemented (background worker job `weekly_digest`; migrations `0029`, `0046`)
 - **Story**: As a User, I want a Monday summary of how each of my workspaces is doing so that I start the week with the picture.
 - **Acceptance criteria**:
   - Given it is Monday at or after 08:00 in my zone and I am an active member of a workspace with at least one non-archived project, then I get one email for that workspace and week. For each project it shows the completion toward the plan (the Insights rule: a Scrum project is scored over the active sprint's dates, Kanban and Waterfall over the project's start and target dates; when scoring in points, it notes how many tasks in that scope have no points, for example "(2 tasks without points)") with its status (On track, At risk, Behind), then "Completed last week" by member, "Due in the next 3 days" and "Overdue", at most 10 items each followed by "and N more", each linking to the task.
