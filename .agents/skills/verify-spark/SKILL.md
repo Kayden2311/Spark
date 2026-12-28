@@ -79,12 +79,14 @@ Mailpit is queried by recipient address without clearing other emails. Links are
 
 Proof is written outside the repository to `<os.tmpdir()>/spark-verify/<runId>/` (or `--evidence-dir`):
 
-- `summary.json`: run ID, commit SHA, dirty flag, lane, reserved Redis DB, spawned PIDs, browser path, duration, cleanup status, and per-journey pass/fail status, steps, redacted API responses, console errors, and page errors.
+- `summary.json`: run ID, commit SHA, dirty flag, lane, reserved Redis DB, spawned PIDs, browser path, duration, cleanup status, and per-journey pass/fail status, steps, redacted API responses, console errors, page errors, and (on failure) redacted `serviceErrorLogs`.
 - `screenshots/*.png`: before/after screenshots for each key action, plus `fail-<actor>.png` on failure.
+- `logs/`: written when a journey fails, a fatal error occurs, or a run records page errors or 5xx responses. Contains up to 200 redacted error log lines per service (`auth`, `api`, `worker`, `web`) as `<journeyId>-<service>-errors.log` (captured at the moment a journey fails) and `<service>-errors.log` (captured on fatal/run-level failure). Captures `stderr`, Pino lines with `level >= 40` or `err`/`error`, and Next.js/plain-text error lines.
 
 Redaction rules (`verify/evidence.mjs`):
 
-- Strips keys matching `password`, `token`, `secret`, `cookie`, `authorization`, `api_key`/`apiKey`, `csrf`, and `hash` (camelCase or snake_case), URL `#fragment` values, query `code=`/`token=` params, `Bearer` credentials, and 40+ char hex strings.
+- Strips keys matching `password`, `passwd`, `token`, `secret`, `cookie`, `authorization`, `api_key`/`apiKey`, `csrf`, and `hash` (camelCase, snake_case, or prefixed such as `AUTH_SECRET=`) in JSON objects, Node-printed objects (`password: 'x'`, `SECRET: "x"`, and unquoted `token: x`), HTTP headers (`Authorization`, `Cookie`, `Set-Cookie`, `X-API-Key`, `X-CSRF-Token`), and key=value assignments including parenthesized `(token=x)` and query/form params (`code=`, `token=`, etc.).
+- Redacts URL `#fragment` values (including `#token=`), URL-encoded query/fragment params (`%3Ftoken%3Dx`, `%26access_token%3Dx`, `%23token%3Dx`, `%3Fcode%3Dx`), `Bearer` and `Basic` credentials, URI passwords (including passwords containing `@`, such as `postgresql://u:p@ss@host`), and 40+ char hex strings.
 - Never clicks "Show password" and only screenshots `/verify-email` and `/invitations/accept` after verifying `#token=` was stripped from the address bar.
 - Never prints or stores passwords or email link tokens in stdout or evidence files.
 

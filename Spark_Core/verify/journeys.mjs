@@ -71,15 +71,105 @@ async function apiFetch(page, path, init = {}) {
   );
 }
 
+async function waitForControlReady(locator, { requireEnabled = true, timeoutMs = 20_000, label = "form control" } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  const remaining = () => {
+    const left = deadline - Date.now();
+    if (left <= 0) throw new Error(`Timed out waiting for ${label} to become ready`);
+    return left;
+  };
+  await locator.waitFor({ state: "visible", timeout: remaining() });
+  const handle = await locator.elementHandle({ timeout: remaining() });
+  assert(Boolean(handle), `Could not acquire DOM handle for ${label}`);
+  try {
+    await locator.page().waitForFunction(
+      ([el, mustBeEnabled]) => {
+        if (!el.isConnected) return false;
+        const hydrated = Object.keys(el).some((key) => key.startsWith("__reactProps$") || key.startsWith("__reactFiber$"));
+        if (!hydrated) return false;
+        if (!mustBeEnabled) return true;
+        return !el.disabled && el.getAttribute("aria-disabled") !== "true";
+      },
+      [handle, requireEnabled],
+      { timeout: remaining() },
+    );
+  } finally {
+    await handle.dispose();
+  }
+}
+
+async function waitForFormReady({ fields = [], radios = [], buttons = [], submitButton, waitForSubmitEnabled = true, timeoutMs = 20_000 }) {
+  const deadline = Date.now() + timeoutMs;
+  const remaining = () => {
+    const left = deadline - Date.now();
+    if (left <= 0) throw new Error("Timed out waiting for form to become ready");
+    return left;
+  };
+  for (const field of fields) {
+    await waitForControlReady(field.locator, { requireEnabled: true, timeoutMs: remaining(), label: field.label });
+  }
+  for (const radio of radios) {
+    await waitForControlReady(radio.locator, { requireEnabled: true, timeoutMs: remaining(), label: radio.label });
+  }
+  for (const button of buttons) {
+    await waitForControlReady(button.locator, { requireEnabled: true, timeoutMs: remaining(), label: button.label });
+  }
+  if (submitButton) {
+    await waitForControlReady(submitButton.locator, {
+      requireEnabled: waitForSubmitEnabled,
+      timeoutMs: remaining(),
+      label: submitButton.label,
+    });
+  }
+}
+
+async function fillAndVerify({ fields = [], radios = [] }) {
+  for (const field of fields) {
+    await field.locator.fill(field.value);
+  }
+  for (const radio of radios) {
+    await radio.locator.check();
+  }
+}
+
+async function verifyFormValues({ fields = [], radios = [], submitButton }) {
+  for (const field of fields) {
+    const actual = await field.locator.inputValue();
+    if (actual !== field.value) {
+      throw new Error(
+        field.secret
+          ? `Form field "${field.label}" did not retain its value before submit (value redacted)`
+          : `Form field "${field.label}" did not retain its value before submit (expected "${field.value}", got "${actual}")`,
+      );
+    }
+  }
+  for (const radio of radios) {
+    assert(await radio.locator.isChecked(), `Form radio "${radio.label}" was not checked before submit`);
+  }
+  if (submitButton) {
+    assert(await submitButton.locator.isEnabled(), `Submit button "${submitButton.label}" was disabled before submit`);
+  }
+}
+
+async function submitVerifiedForm({ fields = [], radios = [], extraActions, submitButton }) {
+  await fillAndVerify({ fields, radios });
+  if (extraActions) await extraActions();
+  await verifyFormValues({ fields, radios, submitButton });
+  await submitButton.locator.click();
+}
+
 async function signUpAndVerifyUser(page, recorder, record, ctx, user, { shoot = false } = {}) {
-  await page.goto(`${ctx.baseUrl}/signup`, { waitUntil: "domcontentloaded" });
-  await page.getByLabel(/Full name or founder handle/i).waitFor({ state: "visible", timeout: 20_000 });
+  await page.goto(`${ctx.baseUrl}/signup`, { waitUntil: "load" });
+  const signupFields = [
+    { label: "Full name or founder handle", locator: page.getByLabel(/Full name or founder handle/i), value: user.displayName },
+    { label: "Work email", locator: page.getByLabel(/Work email/i), value: user.email },
+    { label: "Password", locator: page.getByLabel(/^Password/i), value: user.password, secret: true },
+  ];
+  const signupSubmit = { label: "Create account", locator: page.getByRole("button", { name: "Create account" }) };
+  await waitForFormReady({ fields: signupFields, submitButton: signupSubmit, waitForSubmitEnabled: true, timeoutMs: 20_000 });
   if (shoot) await recorder.shot(record, page, "01-signup-before");
 
-  await page.getByLabel(/Full name or founder handle/i).fill(user.displayName);
-  await page.getByLabel(/Work email/i).fill(user.email);
-  await page.getByLabel(/^Password/i).fill(user.password);
-  await page.getByRole("button", { name: "Create account" }).click();
+  await submitVerifiedForm({ fields: signupFields, submitButton: signupSubmit });
 
   await page.waitForURL("**/verify-email", { timeout: 20_000 });
   await page.getByRole("heading", { name: "Check your inbox" }).waitFor({ state: "visible", timeout: 10_000 });
@@ -126,13 +216,16 @@ async function signUpAndVerifyOwner(page, recorder, record, ctx) {
 }
 
 async function createWorkspaceAndInviteMember(ownerPage, inviteePage, recorder, record, ctx) {
-  await ownerPage.goto(`${ctx.baseUrl}/onboarding`, { waitUntil: "domcontentloaded" });
-  await ownerPage.getByLabel("Workspace name").waitFor({ state: "visible", timeout: 20_000 });
+  await ownerPage.goto(`${ctx.baseUrl}/onboarding`, { waitUntil: "load" });
+  const wsFields = [
+    { label: "Workspace name", locator: ownerPage.getByLabel("Workspace name"), value: ctx.workspace.name },
+    { label: "Workspace address", locator: ownerPage.getByLabel("Workspace address"), value: ctx.workspace.slug },
+  ];
+  const wsSubmit = { label: "Create workspace", locator: ownerPage.getByRole("button", { name: "Create workspace" }) };
+  await waitForFormReady({ fields: wsFields, submitButton: wsSubmit, waitForSubmitEnabled: true, timeoutMs: 20_000 });
   await recorder.shot(record, ownerPage, "01-onboarding-before");
 
-  await ownerPage.getByLabel("Workspace name").fill(ctx.workspace.name);
-  await ownerPage.getByLabel("Workspace address").fill(ctx.workspace.slug);
-  await ownerPage.getByRole("button", { name: "Create workspace" }).click();
+  await submitVerifiedForm({ fields: wsFields, submitButton: wsSubmit });
   await ownerPage.waitForURL(`**/w/${ctx.workspace.slug}/projects/new**`, { timeout: 20_000 });
 
   const wsRes = await apiFetch(ownerPage, `/workspaces/by-slug/${encodeURIComponent(ctx.workspace.slug)}`);
@@ -147,10 +240,14 @@ async function createWorkspaceAndInviteMember(ownerPage, inviteePage, recorder, 
   await ownerPage.getByRole("button", { name: "Invite people" }).click();
   const dialog = ownerPage.getByRole("dialog");
   await dialog.waitFor({ state: "visible", timeout: 10_000 });
+  const inviteFields = [
+    { label: "Email address", locator: dialog.getByLabel("Email address"), value: ctx.member.email },
+  ];
+  const inviteSubmit = { label: "Send invitation", locator: dialog.getByRole("button", { name: "Send invitation" }) };
+  await waitForFormReady({ fields: inviteFields, submitButton: inviteSubmit, waitForSubmitEnabled: true, timeoutMs: 10_000 });
   await recorder.shot(record, ownerPage, "02-invite-dialog-before");
 
-  await dialog.getByLabel("Email address").fill(ctx.member.email);
-  await dialog.getByRole("button", { name: "Send invitation" }).click();
+  await submitVerifiedForm({ fields: inviteFields, submitButton: inviteSubmit });
   await dialog.getByText("Invitation on its way").waitFor({ state: "visible", timeout: 15_000 });
   await recorder.shot(record, ownerPage, "03-invite-sent");
   await dialog.getByRole("button", { name: "Done" }).click();
@@ -175,10 +272,14 @@ async function createWorkspaceAndInviteMember(ownerPage, inviteePage, recorder, 
     (url) => url.pathname === "/signup" && url.searchParams.get("redirect") === "/invitations/accept",
     { timeout: 10_000 },
   );
-  await inviteePage.getByLabel(/Full name or founder handle/i).fill(ctx.member.displayName);
-  await inviteePage.getByLabel(/Work email/i).fill(ctx.member.email);
-  await inviteePage.getByLabel(/^Password/i).fill(ctx.member.password);
-  await inviteePage.getByRole("button", { name: "Create account" }).click();
+  const memberSignupFields = [
+    { label: "Full name or founder handle", locator: inviteePage.getByLabel(/Full name or founder handle/i), value: ctx.member.displayName },
+    { label: "Work email", locator: inviteePage.getByLabel(/Work email/i), value: ctx.member.email },
+    { label: "Password", locator: inviteePage.getByLabel(/^Password/i), value: ctx.member.password, secret: true },
+  ];
+  const memberSignupSubmit = { label: "Create account", locator: inviteePage.getByRole("button", { name: "Create account" }) };
+  await waitForFormReady({ fields: memberSignupFields, submitButton: memberSignupSubmit, waitForSubmitEnabled: true, timeoutMs: 20_000 });
+  await submitVerifiedForm({ fields: memberSignupFields, submitButton: memberSignupSubmit });
 
   await inviteePage.waitForURL("**/invitations/accept", { timeout: 20_000 });
   const joinBtn = inviteePage.getByRole("button", { name: `Join ${ctx.workspace.name}` });
@@ -220,15 +321,20 @@ async function createAndMoveTaskWithConflict(ownerPage, inviteePage, outsiderPag
 
   await ownerPage.getByRole("link", { name: "New project" }).click();
   await ownerPage.waitForURL(`**/w/${ctx.workspace.slug}/projects/new`, { timeout: 15_000 });
-  await ownerPage.getByRole("radio", { name: /^Kanban/i }).waitFor({ state: "visible", timeout: 20_000 });
-  await ownerPage.getByRole("radio", { name: /^Kanban/i }).click();
-  await ownerPage.getByLabel("Project name").fill(ctx.project.name);
-  await ownerPage.getByLabel("Project key").fill(ctx.project.key);
+  const kanbanRadio = { label: "Kanban", locator: ownerPage.getByRole("radio", { name: /^Kanban/i }) };
+  await waitForControlReady(kanbanRadio.locator, { requireEnabled: true, timeoutMs: 20_000, label: kanbanRadio.label });
+  await kanbanRadio.locator.click();
+  const projectFields = [
+    { label: "Project name", locator: ownerPage.getByLabel("Project name"), value: ctx.project.name },
+    { label: "Project key", locator: ownerPage.getByLabel("Project key"), value: ctx.project.key },
+  ];
+  const projectSubmit = { label: "Create project", locator: ownerPage.getByRole("button", { name: "Create project" }) };
+  await waitForFormReady({ fields: projectFields, radios: [kanbanRadio], submitButton: projectSubmit, waitForSubmitEnabled: true, timeoutMs: 20_000 });
   const createProjResPromise = ownerPage.waitForResponse(
     (res) => res.url().includes(`/api/v1/workspaces/${ctx.workspace.id}/projects`) && res.request().method() === "POST",
     { timeout: 20_000 },
   );
-  await ownerPage.getByRole("button", { name: "Create project" }).click();
+  await submitVerifiedForm({ fields: projectFields, radios: [kanbanRadio], submitButton: projectSubmit });
   const createProjRes = await createProjResPromise;
   assert(createProjRes.status() === 201, `Expected HTTP 201 creating project, got ${createProjRes.status()}`);
   const project = await createProjRes.json();
@@ -246,13 +352,16 @@ async function createAndMoveTaskWithConflict(ownerPage, inviteePage, outsiderPag
   const targetCol = statuses[statuses.length - 1];
 
   const taskTitle = `Verify conflict ${ctx.runId}`;
-  const addInput = ownerPage.getByLabel(`Add a task to ${firstCol.name}`);
-  await addInput.fill(taskTitle);
+  const addFields = [
+    { label: `Add a task to ${firstCol.name}`, locator: ownerPage.getByLabel(`Add a task to ${firstCol.name}`), value: taskTitle },
+  ];
+  const addSubmit = { label: `Add task to ${firstCol.name}`, locator: ownerPage.getByRole("button", { name: `Add task to ${firstCol.name}` }) };
+  await waitForFormReady({ fields: addFields, submitButton: addSubmit, waitForSubmitEnabled: false, timeoutMs: 15_000 });
   const createIssueResPromise = ownerPage.waitForResponse(
     (res) => res.url().includes(`/api/v1/projects/${project.id}/issues`) && res.request().method() === "POST",
     { timeout: 15_000 },
   );
-  await ownerPage.getByRole("button", { name: `Add task to ${firstCol.name}` }).click();
+  await submitVerifiedForm({ fields: addFields, submitButton: addSubmit });
   const createIssueRes = await createIssueResPromise;
   assert(createIssueRes.status() === 201, `Expected HTTP 201 creating task, got ${createIssueRes.status()}`);
   const created = await createIssueRes.json();
@@ -337,18 +446,33 @@ async function createCommunity(ownerPage, ctx) {
   await ownerPage.waitForURL(`**/w/${ctx.workspace.slug}/communities`, { timeout: 15_000 });
   await ownerPage.getByRole("link", { name: "Create community" }).first().click();
   await ownerPage.waitForURL(`**/w/${ctx.workspace.slug}/communities/new`, { timeout: 15_000 });
-  await ownerPage.getByLabel("Name", { exact: true }).waitFor({ state: "visible", timeout: 20_000 });
-  await ownerPage.getByLabel("Name", { exact: true }).fill(ctx.community.name);
-  await ownerPage.getByLabel("Address").fill(ctx.community.slug);
-  await ownerPage.getByLabel("Tagline").fill("Private verification circle for automated checks.");
-  await ownerPage.getByLabel("Description").fill("Disposable private community created by verify-spark.");
-  await ownerPage.getByRole("radio", { name: /^Private/i }).check();
-  await ownerPage.getByRole("button", { name: "B2B SaaS" }).click();
+  const communityFields = [
+    { label: "Name", locator: ownerPage.getByLabel("Name", { exact: true }), value: ctx.community.name },
+    { label: "Address", locator: ownerPage.getByLabel("Address"), value: ctx.community.slug },
+    { label: "Tagline", locator: ownerPage.getByLabel("Tagline"), value: "Private verification circle for automated checks." },
+    { label: "Description", locator: ownerPage.getByLabel("Description"), value: "Disposable private community created by verify-spark." },
+  ];
+  const privateRadio = { label: "Private", locator: ownerPage.getByRole("radio", { name: /^Private/i }) };
+  const topicButton = { label: "B2B SaaS", locator: ownerPage.getByRole("button", { name: "B2B SaaS" }) };
+  const communitySubmit = { label: "Create community", locator: ownerPage.getByRole("button", { name: "Create community" }) };
+  await waitForFormReady({
+    fields: communityFields,
+    radios: [privateRadio],
+    buttons: [topicButton],
+    submitButton: communitySubmit,
+    waitForSubmitEnabled: true,
+    timeoutMs: 20_000,
+  });
   const createCommResPromise = ownerPage.waitForResponse(
     (res) => res.url().includes(`/api/v1/workspaces/${ctx.workspace.id}/communities`) && res.request().method() === "POST",
     { timeout: 20_000 },
   );
-  await ownerPage.getByRole("button", { name: "Create community" }).click();
+  await submitVerifiedForm({
+    fields: communityFields,
+    radios: [privateRadio],
+    extraActions: () => topicButton.locator.click(),
+    submitButton: communitySubmit,
+  });
   const createCommRes = await createCommResPromise;
   assert(createCommRes.status() === 201, `Expected HTTP 201 creating community, got ${createCommRes.status()}`);
   const detail = await createCommRes.json();
@@ -374,13 +498,17 @@ async function joinPrivateCommunityAndPost(ownerPage, outsiderPage, recorder, re
   recorder.step(record, "Created private community", { slug: ctx.community.slug });
 
   // Owner seeds a post in the private community so pre-approval access checks are meaningful.
-  await ownerPage.getByLabel("Title").fill(ctx.ownerPost.title);
-  await ownerPage.getByLabel("Body").fill(ctx.ownerPost.body);
+  const ownerPostFields = [
+    { label: "Title", locator: ownerPage.getByLabel("Title"), value: ctx.ownerPost.title },
+    { label: "Body", locator: ownerPage.getByLabel("Body"), value: ctx.ownerPost.body },
+  ];
+  const ownerPostSubmit = { label: "Post", locator: ownerPage.getByRole("button", { name: "Post", exact: true }) };
+  await waitForFormReady({ fields: ownerPostFields, submitButton: ownerPostSubmit, waitForSubmitEnabled: false, timeoutMs: 15_000 });
   const ownerPostResPromise = ownerPage.waitForResponse(
     (res) => res.url().includes(`/api/v1/communities/${ctx.community.id}/posts`) && res.request().method() === "POST",
     { timeout: 15_000 },
   );
-  await ownerPage.getByRole("button", { name: "Post", exact: true }).click();
+  await submitVerifiedForm({ fields: ownerPostFields, submitButton: ownerPostSubmit });
   const ownerPostRes = await ownerPostResPromise;
   assert(ownerPostRes.status() === 201, `Expected HTTP 201 creating owner post, got ${ownerPostRes.status()}`);
   const createdOwnerPost = await ownerPostRes.json();
@@ -389,7 +517,7 @@ async function joinPrivateCommunityAndPost(ownerPage, outsiderPage, recorder, re
   await ownerPage.getByRole("link", { name: ctx.ownerPost.title }).waitFor({ state: "visible", timeout: 15_000 });
   recorder.step(record, "Owner published private post before approval", { postId: ctx.ownerPost.id });
 
-  await outsiderPage.goto(`${ctx.baseUrl}/communities/${ctx.community.slug}`, { waitUntil: "domcontentloaded" });
+  await outsiderPage.goto(`${ctx.baseUrl}/communities/${ctx.community.slug}`, { waitUntil: "load" });
   await outsiderPage.getByRole("link", { name: "Request access" }).waitFor({ state: "visible", timeout: 20_000 });
   assert((await outsiderPage.getByText(ctx.ownerPost.title).count()) === 0, "Non-member must not see private post title before approval");
   const preRequestFeed = await apiFetch(outsiderPage, `/communities/${ctx.community.id}/posts`);
@@ -407,8 +535,12 @@ async function joinPrivateCommunityAndPost(ownerPage, outsiderPage, recorder, re
 
   await outsiderPage.getByRole("link", { name: "Request access" }).click();
   await outsiderPage.waitForURL(`**/communities/${ctx.community.slug}/request`, { timeout: 10_000 });
-  await outsiderPage.getByLabel(/Message to the owners/i).fill(`Requesting access for ${ctx.runId}`);
-  await outsiderPage.getByRole("button", { name: "Send request" }).click();
+  const requestFields = [
+    { label: "Message to the owners", locator: outsiderPage.getByLabel(/Message to the owners/i), value: `Requesting access for ${ctx.runId}` },
+  ];
+  const requestSubmit = { label: "Send request", locator: outsiderPage.getByRole("button", { name: "Send request" }) };
+  await waitForFormReady({ fields: requestFields, submitButton: requestSubmit, waitForSubmitEnabled: true, timeoutMs: 15_000 });
+  await submitVerifiedForm({ fields: requestFields, submitButton: requestSubmit });
   await outsiderPage.waitForURL(`**/communities/${ctx.community.slug}/request/sent`, { timeout: 15_000 });
   await recorder.shot(record, outsiderPage, "03-request-sent");
 
@@ -442,7 +574,7 @@ async function joinPrivateCommunityAndPost(ownerPage, outsiderPage, recorder, re
   assert(approvedEntry.role === "member", `Expected approved community member role "member", got "${approvedEntry.role}"`);
   recorder.step(record, "Confirmed approved outsider has role \"member\" in community");
 
-  await outsiderPage.goto(`${ctx.baseUrl}/communities/${ctx.community.slug}`, { waitUntil: "domcontentloaded" });
+  await outsiderPage.goto(`${ctx.baseUrl}/communities/${ctx.community.slug}`, { waitUntil: "load" });
   await outsiderPage.getByText("You're a member").waitFor({ state: "visible", timeout: 15_000 });
   await outsiderPage.getByRole("link", { name: ctx.ownerPost.title }).waitFor({ state: "visible", timeout: 15_000 });
   const approvedPost = await apiFetch(outsiderPage, `/posts/${ctx.ownerPost.id}`);
@@ -454,13 +586,17 @@ async function joinPrivateCommunityAndPost(ownerPage, outsiderPage, recorder, re
   );
   recorder.step(record, "Confirmed approved member can read owner's private post in UI and API");
 
-  await outsiderPage.getByLabel("Title").fill(ctx.post.title);
-  await outsiderPage.getByLabel("Body").fill(ctx.post.body);
+  const outsiderPostFields = [
+    { label: "Title", locator: outsiderPage.getByLabel("Title"), value: ctx.post.title },
+    { label: "Body", locator: outsiderPage.getByLabel("Body"), value: ctx.post.body },
+  ];
+  const outsiderPostSubmit = { label: "Post", locator: outsiderPage.getByRole("button", { name: "Post", exact: true }) };
+  await waitForFormReady({ fields: outsiderPostFields, submitButton: outsiderPostSubmit, waitForSubmitEnabled: false, timeoutMs: 15_000 });
   const createPostResPromise = outsiderPage.waitForResponse(
     (res) => res.url().includes(`/api/v1/communities/${ctx.community.id}/posts`) && res.request().method() === "POST",
     { timeout: 15_000 },
   );
-  await outsiderPage.getByRole("button", { name: "Post", exact: true }).click();
+  await submitVerifiedForm({ fields: outsiderPostFields, submitButton: outsiderPostSubmit });
   const createPostRes = await createPostResPromise;
   assert(createPostRes.status() === 201, `Expected HTTP 201 creating post, got ${createPostRes.status()}`);
   const createdPost = await createPostRes.json();
@@ -519,15 +655,19 @@ async function reportDecideAndAudit(ownerPage, inviteePage, outsiderPage, staffP
   await ownerPage.getByRole("menuitem", { name: "Report" }).click();
   const reportDialog = ownerPage.getByRole("dialog");
   await reportDialog.waitFor({ state: "visible", timeout: 10_000 });
+  const spamRadio = { label: "Spam", locator: reportDialog.getByRole("radio", { name: /^Spam/i }) };
+  const reportFields = [
+    { label: "Details", locator: reportDialog.getByLabel(/Details/i), value: `Automated report check ${ctx.runId}` },
+  ];
+  const reportSubmit = { label: "Send", locator: reportDialog.getByRole("button", { name: "Send" }) };
+  await waitForFormReady({ fields: reportFields, radios: [spamRadio], submitButton: reportSubmit, waitForSubmitEnabled: false, timeoutMs: 10_000 });
   await recorder.shot(record, ownerPage, "01-report-dialog-before");
 
-  await reportDialog.getByRole("radio", { name: /^Spam/i }).check();
-  await reportDialog.getByLabel(/Details/i).fill(`Automated report check ${ctx.runId}`);
   const reportResPromise = ownerPage.waitForResponse(
     (res) => res.url().includes(`/api/v1/posts/${ctx.post.id}/reports`) && res.request().method() === "POST",
     { timeout: 15_000 },
   );
-  await reportDialog.getByRole("button", { name: "Send" }).click();
+  await submitVerifiedForm({ fields: reportFields, radios: [spamRadio], submitButton: reportSubmit });
   const reportRes = await reportResPromise;
   assert(reportRes.status() === 201, `Expected HTTP 201 creating report, got ${reportRes.status()}`);
   const reportJson = await reportRes.json();
@@ -540,11 +680,14 @@ async function reportDecideAndAudit(ownerPage, inviteePage, outsiderPage, staffP
   recorder.step(record, "Report submitted by non-author", { reportId });
 
   // Sign in as seeded staff member straight to /admin/reports so the overview's parallel charts do not trigger the 120/min IP cap.
-  await staffPage.goto(`${ctx.baseUrl}/login?redirect=%2Fadmin%2Freports`, { waitUntil: "domcontentloaded" });
-  await staffPage.getByLabel(/Work email/i).waitFor({ state: "visible", timeout: 20_000 });
-  await staffPage.getByLabel(/Work email/i).fill(opts.staffEmail);
-  await staffPage.getByLabel(/^Password/i).fill(opts.staffPassword);
-  await staffPage.getByRole("button", { name: "Sign in" }).click();
+  await staffPage.goto(`${ctx.baseUrl}/login?redirect=%2Fadmin%2Freports`, { waitUntil: "load" });
+  const loginFields = [
+    { label: "Work email", locator: staffPage.getByLabel(/Work email/i), value: opts.staffEmail },
+    { label: "Password", locator: staffPage.getByLabel(/^Password/i), value: opts.staffPassword, secret: true },
+  ];
+  const loginSubmit = { label: "Sign in", locator: staffPage.getByRole("button", { name: "Sign in" }) };
+  await waitForFormReady({ fields: loginFields, submitButton: loginSubmit, waitForSubmitEnabled: true, timeoutMs: 20_000 });
+  await submitVerifiedForm({ fields: loginFields, submitButton: loginSubmit });
   await staffPage.waitForURL("**/admin/reports**", { timeout: 20_000 });
 
   const reportButton = staffPage.locator(`#report-${reportId}`);
@@ -563,13 +706,17 @@ async function reportDecideAndAudit(ownerPage, inviteePage, outsiderPage, staffP
   await staffPage.getByRole("button", { name: /Hide content/i }).first().click();
   const reasonDialog = staffPage.getByRole("dialog");
   await reasonDialog.waitFor({ state: "visible", timeout: 10_000 });
-  await reasonDialog.locator("textarea").fill(reasonText);
+  const reasonFields = [
+    { label: "Reason", locator: reasonDialog.locator("textarea"), value: reasonText },
+  ];
+  const reasonSubmit = { label: "Hide content", locator: reasonDialog.getByRole("button", { name: "Hide content" }) };
+  await waitForFormReady({ fields: reasonFields, submitButton: reasonSubmit, waitForSubmitEnabled: true, timeoutMs: 10_000 });
 
   const actionResPromise = staffPage.waitForResponse(
     (res) => res.url().includes(`/api/v1/admin/reports/${reportId}/actions`) && res.request().method() === "POST",
     { timeout: 15_000 },
   );
-  await reasonDialog.getByRole("button", { name: "Hide content" }).click();
+  await submitVerifiedForm({ fields: reasonFields, submitButton: reasonSubmit });
   const actionRes = await actionResPromise;
   assert(actionRes.status() === 200, `Expected HTTP 200 resolving report, got ${actionRes.status()}`);
   await staffPage.getByText("Content hidden and its open reports resolved.").waitFor({ state: "visible", timeout: 15_000 });
@@ -603,7 +750,7 @@ async function reportDecideAndAudit(ownerPage, inviteePage, outsiderPage, staffP
   recorder.step(record, "Audit log entry confirmed in UI and API", { auditId: match.id, action: match.action, actorId: match.actor.id });
 }
 
-export async function runJourneys({ browser, config, opts, recorder, runId }) {
+export async function runJourneys({ browser, config, opts, recorder, runId, getServiceErrorLogs }) {
   // Keep date, seconds, and random hex suffix so back-to-back runs in the same minute never collide.
   const shortRun = runId.toLowerCase().replace(/[^a-z0-9]/g, "").slice(2, 20);
   const ctx = {
@@ -680,6 +827,9 @@ export async function runJourneys({ browser, config, opts, recorder, runId }) {
     } catch (error) {
       for (const [actor, p] of pages) {
         await recorder.shot(record, p, `fail-${actor}`).catch(() => undefined);
+      }
+      if (typeof getServiceErrorLogs === "function") {
+        recorder.recordServiceErrorLogs(record, getServiceErrorLogs());
       }
       await recorder.flushPending();
       recorder.finishJourney(record, "fail", error);

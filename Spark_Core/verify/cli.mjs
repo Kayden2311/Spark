@@ -61,16 +61,31 @@ async function main() {
       executablePath: browserPath,
       headless: !opts.headed,
     });
-    await runJourneys({ browser, config, opts, recorder, runId });
+    await runJourneys({
+      browser,
+      config,
+      opts,
+      recorder,
+      runId,
+      getServiceErrorLogs: () => runtime.getErrorLogs(),
+    });
     runtime.assertAlive();
   } catch (error) {
     runError = error;
+    recorder.recordServiceErrorLogs(null, runtime.getErrorLogs());
   } finally {
     if (browser) await browser.close().catch(() => undefined);
     if (!cleaning) {
       cleaning = true;
       cleanupReport = await runtime.stop();
     }
+  }
+
+  const hasFailure =
+    Boolean(runError) ||
+    recorder.journeys.some((j) => j.status !== "pass" || j.pageErrors.length > 0 || j.apiEvents.some((e) => e.status >= 500));
+  if (hasFailure) {
+    recorder.recordServiceErrorLogs(null, runtime.getErrorLogs());
   }
 
   const summary = recorder.writeSummary({
